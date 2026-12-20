@@ -123,7 +123,6 @@ export function useSocketGame() {
     () => localStorage.getItem(ROTATE_PREF_KEY) !== 'false'
   );
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
-  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const toastIdRef = useRef(1);
 
   const showToast = useCallback((message: string, kind: ToastItem['kind'] = 'info') => {
@@ -254,9 +253,9 @@ export function useSocketGame() {
             setClockOffsetMs(stateMsg.serverNow - Date.now());
           }
           setRoomState(stateMsg);
-          if (stateMsg.roomCode) {
+          if (stateMsg.roomCode && Array.isArray(stateMsg.chatHistory)) {
             const localCached = loadStoredChat(stateMsg.roomCode);
-            const merged = mergeChatLists(localCached, stateMsg.chatHistory || []);
+            const merged = mergeChatLists(localCached, stateMsg.chatHistory);
             saveStoredChat(stateMsg.roomCode, merged);
             setChatMessages(merged);
           }
@@ -298,23 +297,6 @@ export function useSocketGame() {
       socketRef.current = null;
     };
   }, [showToast]);
-
-  // 30s countdown clock sync
-  useEffect(() => {
-    const deadline = roomState?.turnDeadline ?? null;
-    if (!deadline || roomState?.status !== 'playing') {
-      setSecondsLeft(null);
-      return;
-    }
-
-    const update = () => {
-      const rem = Math.max(0, deadline - (Date.now() + clockOffsetMs));
-      setSecondsLeft(Math.ceil(rem / 1000));
-    };
-    update();
-    const timer = window.setInterval(update, 250);
-    return () => window.clearInterval(timer);
-  }, [roomState?.turnDeadline, roomState?.status, clockOffsetMs]);
 
   const toggleAutoRotate = useCallback(() => {
     setAutoRotate((prev) => {
@@ -394,7 +376,7 @@ export function useSocketGame() {
     toasts,
     savedSession,
     autoRotate,
-    secondsLeft,
+    clockOffsetMs,
     send,
     sendChat,
     sendPing,

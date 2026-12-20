@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_SAFE_INDICES,
   FINISH_MODES,
@@ -95,6 +95,94 @@ const BASE_AREAS: { color: PlayerColor; area: string }[] = [
   { color: 'green', area: '10 / 1 / 16 / 7' },
 ];
 
+const STATIC_TRACK_CELLS = (
+  <>
+    {OUTER_TRACK.map(([row, col], trackIdx) => {
+      const startColor = START_TRACK_INDICES[trackIdx];
+      const isStar = STAR_SAFE_INDICES.includes(trackIdx);
+      return (
+        <div
+          key={`track-${trackIdx}`}
+          className={[
+            'track-cell',
+            startColor ? `track-cell--start track-cell--${startColor}` : '',
+            isStar ? 'track-cell--safe' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          style={{ gridRow: row + 1, gridColumn: col + 1 }}
+          title={
+            startColor
+              ? `${startColor.toUpperCase()} Start (Safe)`
+              : isStar
+              ? 'Safe Square (No damage or swaps)'
+              : undefined
+          }
+        >
+          {startColor && (
+            <svg
+              className="cell-icon cell-icon--arrow"
+              viewBox="0 0 24 24"
+              style={{ transform: `rotate(${START_ARROW_DEG[startColor]}deg)` }}
+              aria-hidden="true"
+            >
+              <path
+                d="M5 12h12m0 0l-4-4m4 4l-4 4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+          {isStar && (
+            <svg className="cell-icon cell-icon--star counter-rotate" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 2.8l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.7l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 2.8z"
+                fill="currentColor"
+                opacity="0.24"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+        </div>
+      );
+    })}
+
+    {PLAYERS.map((p) =>
+      p.homeColumn.map(([row, col], idx) => (
+        <div
+          key={`hc-${p.color}-${idx}`}
+          className={`track-cell home-col-cell home-col-cell--${p.color}`}
+          style={{ gridRow: row + 1, gridColumn: col + 1 }}
+          title={`${p.name} Home Column ${idx + 1}/6`}
+        >
+          {idx === 0 && (
+            <svg
+              className="cell-icon cell-icon--home-chevron"
+              viewBox="0 0 24 24"
+              style={{ transform: `rotate(${HOME_COL_DEG[p.color]}deg)` }}
+              aria-hidden="true"
+            >
+              <path
+                d="M9 6l6 6-6 6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+        </div>
+      ))
+    )}
+  </>
+);
+
 function getTokenCoords(token: Token): { row: number; col: number; groupKey: string } {
   const cfg = PLAYERS[token.playerId];
   if (token.status === 'base') {
@@ -155,7 +243,12 @@ function computeMoveTarget(
   return { valid: false, targetProgress: token.progress, bounced: false };
 }
 
-export function LudoBoard({ roomState, autoRotate, reduceMotion = false, onTokenClick }: LudoBoardProps) {
+export const LudoBoard = memo(function LudoBoard({
+  roomState,
+  autoRotate,
+  reduceMotion = false,
+  onTokenClick,
+}: LudoBoardProps) {
   const [hoveredTokenId, setHoveredTokenId] = useState<string | null>(null);
   const [landingIds, setLandingIds] = useState<Set<string>>(new Set());
   const [hitIds, setHitIds] = useState<Set<string>>(new Set());
@@ -523,89 +616,7 @@ export function LudoBoard({ roomState, autoRotate, reduceMotion = false, onToken
             );
           })}
 
-          {OUTER_TRACK.map(([row, col], trackIdx) => {
-            const startColor = START_TRACK_INDICES[trackIdx];
-            const isStar = STAR_SAFE_INDICES.includes(trackIdx);
-            return (
-              <div
-                key={`track-${trackIdx}`}
-                className={[
-                  'track-cell',
-                  startColor ? `track-cell--start track-cell--${startColor}` : '',
-                  isStar ? 'track-cell--safe' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                style={{ gridRow: row + 1, gridColumn: col + 1 }}
-                title={
-                  startColor
-                    ? `${startColor.toUpperCase()} Start (Safe)`
-                    : isStar
-                    ? 'Safe Square (No damage or swaps)'
-                    : undefined
-                }
-              >
-                {startColor && (
-                  <svg
-                    className="cell-icon cell-icon--arrow"
-                    viewBox="0 0 24 24"
-                    style={{ transform: `rotate(${START_ARROW_DEG[startColor]}deg)` }}
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M5 12h12m0 0l-4-4m4 4l-4 4"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                )}
-                {isStar && (
-                  <svg className="cell-icon cell-icon--star counter-rotate" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      d="M12 2.8l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.7l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 2.8z"
-                      fill="currentColor"
-                      opacity="0.24"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                )}
-              </div>
-            );
-          })}
-
-          {PLAYERS.map((p) =>
-            p.homeColumn.map(([row, col], idx) => (
-              <div
-                key={`hc-${p.color}-${idx}`}
-                className={`track-cell home-col-cell home-col-cell--${p.color}`}
-                style={{ gridRow: row + 1, gridColumn: col + 1 }}
-                title={`${p.name} Home Column ${idx + 1}/6`}
-              >
-                {idx === 0 && (
-                  <svg
-                    className="cell-icon cell-icon--home-chevron"
-                    viewBox="0 0 24 24"
-                    style={{ transform: `rotate(${HOME_COL_DEG[p.color]}deg)` }}
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M9 6l6 6-6 6"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                )}
-              </div>
-            ))
-          )}
+          {STATIC_TRACK_CELLS}
 
           <div className="finish-center" style={{ gridArea: '7 / 7 / 10 / 10' }}>
             <svg className="finish-svg" viewBox="0 0 100 100" aria-label="Finish Center">
@@ -755,4 +766,4 @@ export function LudoBoard({ roomState, autoRotate, reduceMotion = false, onToken
       </div>
     </div>
   );
-}
+});

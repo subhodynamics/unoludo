@@ -308,11 +308,16 @@
   width: 66%;
   height: 66%;
   display: block;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
 }
 
-.board-token--yellow .suit-svg {
-  filter: none;
+/* Isolate pawn layer compositing so board moves never relayout cells */
+.board-grid {
+  contain: layout style;
+}
+
+.board-token {
+  contain: layout style;
+  will-change: transform, left, top;
 }
 
 /* Tiered board trauma shake (bounded offset <= 5px, instant under reduce-motion) */

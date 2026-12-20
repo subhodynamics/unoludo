@@ -6,9 +6,7 @@
 /* Tactile Tabletop Box / Tray Surface */
 .landing-card,
 .lobby-card {
-  background: var(--bg-tray);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
   box-shadow:

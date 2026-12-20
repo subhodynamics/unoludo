@@ -42,9 +42,7 @@
   position: fixed;
   inset: 0;
   z-index: 400;
-  background: rgba(8, 14, 12, 0.42);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  background: rgba(8, 14, 12, 0.56);
   display: flex;
   justify-content: flex-end;
   animation: drawerBackdropFade 160ms ease-out;
@@ -55,9 +53,7 @@
   height: calc(100% - 24px);
   margin: 12px;
   border-radius: 20px;
-  background: var(--bg-tray);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--bg-surface);
   border: 1.5px solid var(--border-hairline);
   box-shadow: var(--shadow-lg);
   padding: 14px;

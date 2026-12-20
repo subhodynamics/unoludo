@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { memo, type CSSProperties } from 'react';
 import type { Card, GameMode } from '../types';
 
 interface UnoCardProps {
@@ -13,6 +13,7 @@ interface UnoCardProps {
   fanAngle?: number;
   fanOffsetY?: number;
   onClick?: () => void;
+  onSelect?: (cardId: number) => void;
 }
 
 function renderCornerContent(card: Card) {
@@ -60,7 +61,7 @@ function formatCardAria(card: Card, gameMode: GameMode): string {
   return `${colorName} ${card.label}`;
 }
 
-export function UnoCard({
+export const UnoCard = memo(function UnoCard({
   card,
   gameMode = 'simple',
   clickable = false,
@@ -72,6 +73,7 @@ export function UnoCard({
   fanAngle = 0,
   fanOffsetY = 0,
   onClick,
+  onSelect,
 }: UnoCardProps) {
   const classes = [
     'uno-card',
@@ -92,6 +94,7 @@ export function UnoCard({
 
   const corner = renderCornerContent(card);
   const subtag = cardActionSubtag(card, gameMode);
+  const handlePress = onSelect ? () => onSelect(card.id) : onClick;
 
   const centerContent =
     card.type === 'skip' ? (
@@ -156,7 +159,7 @@ export function UnoCard({
         style={fanStyle}
         disabled={!playable}
         aria-label={formatCardAria(card, gameMode)}
-        onClick={playable ? onClick : undefined}
+        onClick={playable ? handlePress : undefined}
       >
         {inner}
       </button>
@@ -168,4 +171,4 @@ export function UnoCard({
       {inner}
     </div>
   );
-}
+});

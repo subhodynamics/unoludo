@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BellRing,
   HelpCircle,
@@ -44,7 +44,7 @@ interface GameWorkspaceProps {
   chatMessages: ChatMessage[];
   lastPing?: PingEvent | null;
   autoRotate: boolean;
-  secondsLeft: number | null;
+  clockOffsetMs: number;
   onToggleTheme: () => void;
   onToggleReduceMotion?: () => void;
   onSendChat: (text: string) => void;
@@ -84,6 +84,40 @@ function formatCardChip(card: Card): string {
   return `${colorName} ${card.label}`;
 }
 
+const TurnCountdown = memo(function TurnCountdown({
+  deadline,
+  clockOffsetMs,
+  active,
+  className,
+}: {
+  deadline: number | null;
+  clockOffsetMs: number;
+  active: boolean;
+  className: string;
+}) {
+  const [sec, setSec] = useState<number | null>(() => {
+    if (!active || !deadline) return null;
+    return Math.ceil(Math.max(0, deadline - (Date.now() + clockOffsetMs)) / 1000);
+  });
+
+  useEffect(() => {
+    if (!active || !deadline) {
+      setSec(null);
+      return;
+    }
+    const update = () => {
+      const rem = Math.ceil(Math.max(0, deadline - (Date.now() + clockOffsetMs)) / 1000);
+      setSec((prev) => (prev === rem ? prev : rem));
+    };
+    update();
+    const timer = window.setInterval(update, 500);
+    return () => window.clearInterval(timer);
+  }, [deadline, clockOffsetMs, active]);
+
+  if (sec === null) return null;
+  return <span className={`${className} tabular-num`}>{sec}s</span>;
+});
+
 export function GameWorkspace({
   roomState,
   theme,
@@ -91,7 +125,7 @@ export function GameWorkspace({
   chatMessages,
   lastPing = null,
   autoRotate,
-  secondsLeft,
+  clockOffsetMs,
   onToggleTheme,
   onToggleReduceMotion,
   onSendChat,
@@ -337,6 +371,8 @@ export function GameWorkspace({
     prevLastMoveSummaryRef.current = summary;
   }, [g?.lastMove, triggerBoardShake]);
 
+  const playableSet = useMemo(() => new Set(g?.playableCardIds || []), [g?.playableCardIds]);
+
   if (!g) return null;
 
   const isSimple = g.gameMode === 'simple';
@@ -344,7 +380,6 @@ export function GameWorkspace({
   const isMyTurn = g.currentPlayerIndex === roomState.mySeat;
   const me = g.players[roomState.mySeat];
   const occupiedPlayers = g.players.filter((p) => p.occupied !== false);
-  const playableSet = new Set(g.playableCardIds || []);
   const pendingDrawCount = g.pendingDrawCount || 0;
   const hasPendingDrawForMe = isMyTurn && g.phase === 'playing' && pendingDrawCount > 0;
   const isMyOverload =
@@ -468,12 +503,15 @@ export function GameWorkspace({
     }, 2600);
   };
 
-  const handleCardSelect = (cardId: number) => {
-    if (canClickHand && playableSet.has(cardId)) {
-      playCardSnap();
-    }
-    onSelectCard(cardId);
-  };
+  const handleCardSelect = useCallback(
+    (cardId: number) => {
+      if (canClickHand && playableSet.has(cardId)) {
+        playCardSnap();
+      }
+      onSelectCard(cardId);
+    },
+    [canClickHand, playableSet, onSelectCard]
+  );
 
   const handleDrawClick = () => {
     if (mustDraw) {
@@ -482,10 +520,13 @@ export function GameWorkspace({
     onDrawCard();
   };
 
-  const handleBoardTokenClick = (tokenId: string) => {
-    playPieceMove();
-    onTokenClick(tokenId);
-  };
+  const handleBoardTokenClick = useCallback(
+    (tokenId: string) => {
+      playPieceMove();
+      onTokenClick(tokenId);
+    },
+    [onTokenClick]
+  );
 
   return (
     <section
@@ -696,8 +737,13 @@ export function GameWorkspace({
                     <span className="seat-card-num tabular-num">{p.cardCount}</span>
                   </div>
 
-                  {isCurrent && secondsLeft !== null && (
-                    <span className="seat-turn-timer tabular-num">{secondsLeft}s</span>
+                  {isCurrent && (
+                    <TurnCountdown
+                      deadline={roomState.turnDeadline}
+                      clockOffsetMs={clockOffsetMs}
+                      active={roomState.status === 'playing' && g.phase !== 'gameover'}
+                      className="seat-turn-timer"
+                    />
                   )}
                 </div>
 
@@ -898,9 +944,12 @@ export function GameWorkspace({
             {isActiveMyTurn ? (
               <span className={`your-turn-badge your-turn-badge--${me.color}`}>
                 <span>Your Turn</span>
-                {secondsLeft !== null && (
-                  <span className="your-turn-timer tabular-num">{secondsLeft}s</span>
-                )}
+                <TurnCountdown
+                  deadline={roomState.turnDeadline}
+                  clockOffsetMs={clockOffsetMs}
+                  active={roomState.status === 'playing' && g.phase !== 'gameover'}
+                  className="your-turn-timer"
+                />
               </span>
             ) : (
               <span className="other-turn-badge">
@@ -908,8 +957,13 @@ export function GameWorkspace({
                 <span>{currentPlayer.name}&apos;s turn</span>
               </span>
             )}
-            {!isActiveMyTurn && secondsLeft !== null && (
-              <span className="other-turn-timer tabular-num">{secondsLeft}s</span>
+            {!isActiveMyTurn && (
+              <TurnCountdown
+                deadline={roomState.turnDeadline}
+                clockOffsetMs={clockOffsetMs}
+                active={roomState.status === 'playing' && g.phase !== 'gameover'}
+                className="other-turn-timer"
+              />
             )}
           </div>
 
@@ -1042,7 +1096,7 @@ export function GameWorkspace({
                   justDrawn={g.drawnCardId === card.id}
                   fanAngle={fanAngle}
                   fanOffsetY={fanOffsetY}
-                  onClick={() => handleCardSelect(card.id)}
+                  onSelect={handleCardSelect}
                 />
               </div>
             );
