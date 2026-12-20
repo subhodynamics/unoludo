@@ -1,14 +1,14 @@
 /**
- * Web Audio tabletop sound engine (audio-design skill compliant):
- * - Explicit mixer buses: Master (DynamicsCompressor limiter) <- [SFXBus, CalloutBus, UIBus]
- * - Shared algorithmic tabletop room reverb send (ConvolverNode) for acoustic warmth
- * - Auto-ducking of SFXBus when major CalloutBus fanfares/alerts play
+ * Lightweight Web Audio tabletop sound engine:
+ * - Mixer buses: Master (DynamicsCompressor limiter) <- [SFXBus, CalloutBus, UIBus]
+ * - Shared lightweight DelayNode room echo attached once to CalloutBus (no heavy ConvolverNode FFT)
+ * - Active voice cap + background-tab guard so audio never steals UI frame budget on mobile
  * - Squared volume slider mapping (gain = v * v) + true mute at 0
- * - Filtered noise buffers + multi-partial harmonic synthesis + pitch/gain variation
  */
 
 const SOUND_KEY = 'fourfold_sound_v1';
 const VOLUME_KEY = 'fourfold_volume_v1';
+const MAX_ACTIVE_VOICES = 8;
 
 export type SoundBus = 'sfx' | 'callout' | 'ui';
 
@@ -17,10 +17,10 @@ let masterGain: GainNode | null = null;
 let sfxBus: GainNode | null = null;
 let calloutBus: GainNode | null = null;
 let uiBus: GainNode | null = null;
-let reverbInput: GainNode | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 let duckTimer: number | null = null;
 let unlockBound = false;
+let activeVoices = 0;
 
 let mutedState: boolean = (() => {
   try {
@@ -41,7 +41,6 @@ let volumeState: number = (() => {
 
 function computeMasterLinearGain(): number {
   if (mutedState || volumeState <= 0) return 0.0001;
-  // Square slider curve so volume feels even across 0..100% travel
   return volumeState * volumeState * 1.15;
 }
 
@@ -49,7 +48,7 @@ function bindAutoUnlock(): void {
   if (unlockBound || typeof window === 'undefined') return;
   unlockBound = true;
   const unlock = () => {
-    if (!audioCtx) return;
+    if (!audioCtx || document.hidden) return;
     if (audioCtx.state === 'suspended') {
       void audioCtx.resume();
     }
@@ -57,26 +56,19 @@ function bindAutoUnlock(): void {
   window.addEventListener('pointerdown', unlock, { passive: true });
   window.addEventListener('keydown', unlock, { passive: true });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') unlock();
-  });
-}
-
-function createRoomImpulse(ctx: AudioContext): AudioBuffer {
-  const length = Math.floor(ctx.sampleRate * 0.34);
-  const buf = ctx.createBuffer(2, length, ctx.sampleRate);
-  for (let ch = 0; ch < 2; ch++) {
-    const data = buf.getChannelData(ch);
-    for (let i = 0; i < length; i++) {
-      const env = Math.pow(1 - i / length, 2.8);
-      data[i] = (Math.random() * 2 - 1) * env * 0.35;
+    if (!audioCtx) return;
+    if (document.hidden && audioCtx.state === 'running') {
+      void audioCtx.suspend();
+    } else if (!document.hidden && audioCtx.state === 'suspended') {
+      void audioCtx.resume();
     }
-  }
-  return buf;
+  });
 }
 
 function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
   if (!noiseBuffer || noiseBuffer.sampleRate !== ctx.sampleRate) {
-    const len = Math.floor(ctx.sampleRate * 0.45);
+    // Tiny 80ms buffer reused across all paper/percussion transients
+    const len = Math.floor(ctx.sampleRate * 0.08);
     noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < len; i++) {
@@ -92,7 +84,14 @@ function ensureAudioGraph(): {
   callout: GainNode;
   ui: GainNode;
 } | null {
-  if (mutedState || volumeState <= 0 || typeof window === 'undefined') return null;
+  if (
+    mutedState ||
+    volumeState <= 0 ||
+    typeof window === 'undefined' ||
+    (typeof document !== 'undefined' && document.hidden)
+  ) {
+    return null;
+  }
   try {
     const Ctor =
       window.AudioContext ||
@@ -124,25 +123,22 @@ function ensureAudioGraph(): {
       calloutBus.gain.value = 1.08;
       calloutBus.connect(masterGain);
 
+      // Single ultra-light slapback echo on CalloutBus (zero per-voice reverb nodes / FFT)
+      const echoDelay = audioCtx.createDelay(0.2);
+      echoDelay.delayTime.value = 0.048;
+      const echoFilter = audioCtx.createBiquadFilter();
+      echoFilter.type = 'lowpass';
+      echoFilter.frequency.value = 2400;
+      const echoGain = audioCtx.createGain();
+      echoGain.gain.value = 0.18;
+      calloutBus.connect(echoDelay);
+      echoDelay.connect(echoFilter);
+      echoFilter.connect(echoGain);
+      echoGain.connect(masterGain);
+
       uiBus = audioCtx.createGain();
       uiBus.gain.value = 0.88;
       uiBus.connect(masterGain);
-
-      // Subtle shared acoustic room send (~14% wet)
-      const convolver = audioCtx.createConvolver();
-      convolver.buffer = createRoomImpulse(audioCtx);
-      const roomFilter = audioCtx.createBiquadFilter();
-      roomFilter.type = 'lowpass';
-      roomFilter.frequency.value = 3400;
-      const roomReturn = audioCtx.createGain();
-      roomReturn.gain.value = 0.18;
-
-      reverbInput = audioCtx.createGain();
-      reverbInput.gain.value = 1.0;
-      reverbInput.connect(convolver);
-      convolver.connect(roomFilter);
-      roomFilter.connect(roomReturn);
-      roomReturn.connect(masterGain);
     }
 
     if (audioCtx.state === 'suspended') {
@@ -163,12 +159,12 @@ function getBusNode(bus: SoundBus): { ctx: AudioContext; out: GainNode } | null 
   return { ctx: graph.ctx, out };
 }
 
-function duckSfxForCallout(durationMs = 450): void {
+function duckSfxForCallout(durationMs = 420): void {
   if (!audioCtx || !sfxBus) return;
   try {
     const now = audioCtx.currentTime;
     sfxBus.gain.cancelScheduledValues(now);
-    sfxBus.gain.setTargetAtTime(0.48, now, 0.015);
+    sfxBus.gain.setTargetAtTime(0.5, now, 0.015);
     if (duckTimer !== null) window.clearTimeout(duckTimer);
     duckTimer = window.setTimeout(() => {
       if (audioCtx && sfxBus) {
@@ -201,12 +197,11 @@ interface SynthOpts {
   detuneCents?: number;
   filterStartHz?: number;
   filterEndHz?: number;
-  filterQ?: number;
   bus?: SoundBus;
-  reverbSend?: number;
 }
 
 function playSynthVoice(opts: SynthOpts): void {
+  if (activeVoices >= MAX_ACTIVE_VOICES) return;
   const bus = opts.bus || 'sfx';
   const node = getBusNode(bus);
   if (!node) return;
@@ -224,8 +219,6 @@ function playSynthVoice(opts: SynthOpts): void {
       detuneCents = 0,
       filterStartHz,
       filterEndHz,
-      filterQ = 1.4,
-      reverbSend = 0.25,
     } = opts;
 
     const now = ctx.currentTime + delaySec;
@@ -253,7 +246,7 @@ function playSynthVoice(opts: SynthOpts): void {
     if (filterStartHz && filterStartHz > 0) {
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.Q.value = filterQ;
+      filter.Q.value = 1.4;
       filter.frequency.setValueAtTime(filterStartHz, now);
       if (filterEndHz && filterEndHz > 0) {
         filter.frequency.exponentialRampToValueAtTime(filterEndHz, now + durationSec);
@@ -265,15 +258,12 @@ function playSynthVoice(opts: SynthOpts): void {
     }
 
     env.connect(out);
-    if (reverbInput && reverbSend > 0) {
-      const wet = ctx.createGain();
-      wet.gain.value = reverbSend;
-      env.connect(wet);
-      wet.connect(reverbInput);
-    }
-
+    activeVoices += 1;
+    osc.onended = () => {
+      activeVoices = Math.max(0, activeVoices - 1);
+    };
     osc.start(now);
-    osc.stop(now + durationSec + 0.04);
+    osc.stop(now + durationSec + 0.03);
   } catch {
     // Ignore Web Audio blocks
   }
@@ -286,47 +276,44 @@ interface NoiseOpts {
   freqEnd?: number;
   q?: number;
   gainPeak?: number;
-  delaySec?: number;
   bus?: SoundBus;
-  reverbSend?: number;
 }
 
 function playNoiseBurst(opts: NoiseOpts): void {
+  if (activeVoices >= MAX_ACTIVE_VOICES) return;
   const node = getBusNode(opts.bus || 'sfx');
   if (!node) return;
   try {
     const { ctx, out } = node;
-    const now = ctx.currentTime + (opts.delaySec || 0);
+    const now = ctx.currentTime;
+    const dur = Math.min(0.08, opts.durationSec);
     const src = ctx.createBufferSource();
     src.buffer = getNoiseBuffer(ctx);
 
     const filter = ctx.createBiquadFilter();
     filter.type = opts.filterType || 'bandpass';
-    filter.Q.value = opts.q ?? 1.8;
+    filter.Q.value = opts.q ?? 1.6;
     filter.frequency.setValueAtTime(opts.freqStart, now);
     if (opts.freqEnd && opts.freqEnd > 0) {
-      filter.frequency.exponentialRampToValueAtTime(opts.freqEnd, now + opts.durationSec);
+      filter.frequency.exponentialRampToValueAtTime(opts.freqEnd, now + dur);
     }
 
     const env = ctx.createGain();
     const peak = opts.gainPeak ?? 0.14;
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.exponentialRampToValueAtTime(peak, now + Math.min(0.008, opts.durationSec * 0.25));
-    env.gain.exponentialRampToValueAtTime(0.0001, now + opts.durationSec);
+    env.gain.exponentialRampToValueAtTime(peak, now + Math.min(0.007, dur * 0.25));
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     src.connect(filter);
     filter.connect(env);
     env.connect(out);
 
-    if (reverbInput && (opts.reverbSend ?? 0.15) > 0) {
-      const wet = ctx.createGain();
-      wet.gain.value = opts.reverbSend ?? 0.15;
-      env.connect(wet);
-      wet.connect(reverbInput);
-    }
-
+    activeVoices += 1;
+    src.onended = () => {
+      activeVoices = Math.max(0, activeVoices - 1);
+    };
     src.start(now);
-    src.stop(now + opts.durationSec + 0.02);
+    src.stop(now + dur + 0.015);
   } catch {
     // Ignore audio errors
   }
@@ -375,7 +362,6 @@ export function setSoundVolume(vol01: number): void {
 /** Crisp tactile card snap onto discard pile */
 export function playCardSnap(): void {
   const f = jitterFreq(220, 0.07);
-  // Crisp paper flick + felt table thump
   playNoiseBurst({
     durationSec: 0.036,
     filterType: 'bandpass',
@@ -383,7 +369,6 @@ export function playCardSnap(): void {
     freqEnd: 1300,
     q: 1.4,
     gainPeak: jitterGain(0.18, 0.1),
-    reverbSend: 0.18,
   });
   playSynthVoice({
     freq: f,
@@ -393,7 +378,6 @@ export function playCardSnap(): void {
     gainPeak: jitterGain(0.13, 0.1),
     attackSec: 0.004,
     sustainAt: 0.25,
-    reverbSend: 0.12,
   });
 }
 
@@ -406,7 +390,6 @@ export function playCardDraw(): void {
     freqEnd: 2900,
     q: 1.1,
     gainPeak: jitterGain(0.14, 0.1),
-    reverbSend: 0.16,
   });
   playSynthVoice({
     freq: jitterFreq(280, 0.06),
@@ -416,7 +399,6 @@ export function playCardDraw(): void {
     gainPeak: jitterGain(0.065, 0.1),
     attackSec: 0.008,
     sustainAt: 0.35,
-    reverbSend: 0.15,
   });
 }
 
@@ -424,14 +406,6 @@ export function playCardDraw(): void {
 export function playPieceMove(): void {
   const low = jitterFreq(195, 0.07);
   const knock = jitterFreq(620, 0.07);
-  playNoiseBurst({
-    durationSec: 0.016,
-    filterType: 'highpass',
-    freqStart: 1500,
-    q: 1.0,
-    gainPeak: jitterGain(0.1, 0.1),
-    reverbSend: 0.2,
-  });
   playSynthVoice({
     freq: low,
     endFreq: low * 0.56,
@@ -440,17 +414,15 @@ export function playPieceMove(): void {
     gainPeak: jitterGain(0.15, 0.1),
     attackSec: 0.003,
     sustainAt: 0.28,
-    reverbSend: 0.22,
   });
   playSynthVoice({
     freq: knock,
     endFreq: knock * 0.68,
     durationSec: 0.042,
     type: 'sine',
-    gainPeak: jitterGain(0.075, 0.1),
+    gainPeak: jitterGain(0.08, 0.1),
     attackSec: 0.003,
     sustainAt: 0.22,
-    reverbSend: 0.22,
   });
 }
 
@@ -458,32 +430,32 @@ export function playPieceMove(): void {
 export function playPieceReward(): void {
   playSynthVoice({
     freq: 523.25,
-    durationSec: 0.14,
+    durationSec: 0.13,
     type: 'triangle',
     gainPeak: 0.12,
     attackSec: 0.006,
     sustainAt: 0.5,
-    reverbSend: 0.35,
+    bus: 'callout',
   });
   playSynthVoice({
     freq: 659.25,
-    durationSec: 0.16,
+    durationSec: 0.15,
     type: 'triangle',
     gainPeak: 0.13,
     attackSec: 0.006,
     sustainAt: 0.52,
     delaySec: 0.065,
-    reverbSend: 0.35,
+    bus: 'callout',
   });
   playSynthVoice({
     freq: 783.99,
-    durationSec: 0.26,
+    durationSec: 0.24,
     type: 'sine',
     gainPeak: 0.14,
     attackSec: 0.006,
     sustainAt: 0.55,
     delaySec: 0.13,
-    reverbSend: 0.4,
+    bus: 'callout',
   });
 }
 
@@ -497,7 +469,6 @@ export function playPieceHit(): void {
     freqEnd: 480,
     q: 1.4,
     gainPeak: 0.24,
-    reverbSend: 0.3,
   });
   playSynthVoice({
     freq: jitterFreq(310, 0.05),
@@ -508,7 +479,6 @@ export function playPieceHit(): void {
     attackSec: 0.004,
     filterStartHz: 1700,
     filterEndHz: 280,
-    reverbSend: 0.25,
   });
   playSynthVoice({
     freq: jitterFreq(140, 0.05),
@@ -519,46 +489,45 @@ export function playPieceHit(): void {
     attackSec: 0.004,
     sustainAt: 0.35,
     delaySec: 0.025,
-    reverbSend: 0.28,
   });
 }
 
 /** Warm marimba-bell pickup notifying your turn */
 export function playYourTurnChime(): void {
-  const notes: Array<[number, number, number]> = [
-    [587.33, 0.19, 0],
-    [880.0, 0.3, 0.085],
-  ];
-  for (const [hz, dur, d] of notes) {
-    playSynthVoice({
-      freq: hz,
-      durationSec: dur,
-      type: 'triangle',
-      gainPeak: 0.13,
-      attackSec: 0.007,
-      sustainAt: 0.48,
-      delaySec: d,
-      bus: 'callout',
-      reverbSend: 0.38,
-    });
-    playSynthVoice({
-      freq: hz * 2,
-      durationSec: dur * 0.72,
-      type: 'sine',
-      gainPeak: 0.045,
-      attackSec: 0.007,
-      sustainAt: 0.32,
-      delaySec: d,
-      bus: 'callout',
-      reverbSend: 0.4,
-    });
-  }
+  playSynthVoice({
+    freq: 587.33,
+    durationSec: 0.18,
+    type: 'triangle',
+    gainPeak: 0.13,
+    attackSec: 0.007,
+    sustainAt: 0.48,
+    bus: 'callout',
+  });
+  playSynthVoice({
+    freq: 880.0,
+    durationSec: 0.28,
+    type: 'triangle',
+    gainPeak: 0.14,
+    attackSec: 0.007,
+    sustainAt: 0.5,
+    delaySec: 0.085,
+    bus: 'callout',
+  });
+  playSynthVoice({
+    freq: 1760.0,
+    durationSec: 0.2,
+    type: 'sine',
+    gainPeak: 0.045,
+    attackSec: 0.007,
+    sustainAt: 0.32,
+    delaySec: 0.085,
+    bus: 'callout',
+  });
 }
 
 /** Bold celebratory brass-chime fanfare when UNO! is armed/called */
 export function playUnoCallSound(): void {
-  duckSfxForCallout(550);
-  // Crisp pickup scoop
+  duckSfxForCallout(500);
   playSynthVoice({
     freq: 392.0,
     endFreq: 523.25,
@@ -570,44 +539,32 @@ export function playUnoCallSound(): void {
     filterStartHz: 2000,
     filterEndHz: 3000,
     bus: 'callout',
-    reverbSend: 0.35,
   });
-  playSynthVoice({
-    freq: 783.99,
-    durationSec: 0.1,
-    type: 'triangle',
-    gainPeak: 0.12,
-    bus: 'callout',
-    reverbSend: 0.35,
-  });
-
-  // Sustained celebratory triad + octave bell shimmer
   const chord = [523.25, 659.25, 783.99, 1046.5];
   chord.forEach((hz, i) => {
     playSynthVoice({
       freq: hz,
-      durationSec: 0.48,
+      durationSec: 0.44,
       type: i < 2 ? 'sawtooth' : 'triangle',
       gainPeak: i === 3 ? 0.13 : 0.115,
       attackSec: 0.012,
       sustainAt: 0.62,
-      detuneCents: i % 2 === 0 ? -8 : 8,
-      filterStartHz: i < 2 ? 2600 : undefined,
+      detuneCents: i % 2 === 0 ? -7 : 7,
+      filterStartHz: i < 2 ? 2500 : undefined,
       filterEndHz: i < 2 ? 1200 : undefined,
       delaySec: 0.085,
       bus: 'callout',
-      reverbSend: 0.42,
     });
   });
 }
 
 /** Mischievous game-show buzzer when an opponent gets CAUGHT! */
 export function playCaughtSound(): void {
-  duckSfxForCallout(620);
+  duckSfxForCallout(580);
   const hits: Array<[number, number, number, number]> = [
     [415.3, 392.0, 0.14, 0],
     [349.23, 311.13, 0.15, 0.12],
-    [261.63, 155.56, 0.42, 0.25],
+    [261.63, 155.56, 0.38, 0.25],
   ];
   for (const [start, end, dur, delay] of hits) {
     playSynthVoice({
@@ -618,64 +575,51 @@ export function playCaughtSound(): void {
       gainPeak: 0.15,
       attackSec: 0.008,
       sustainAt: 0.68,
-      detuneCents: -9,
-      filterStartHz: 2100,
+      detuneCents: -8,
+      filterStartHz: 2000,
       filterEndHz: 520,
       delaySec: delay,
       bus: 'callout',
-      reverbSend: 0.3,
     });
     playSynthVoice({
       freq: start * 0.5,
       endFreq: end * 0.5,
       durationSec: dur,
       type: 'triangle',
-      gainPeak: 0.16,
+      gainPeak: 0.15,
       attackSec: 0.008,
       sustainAt: 0.65,
       delaySec: delay,
       bus: 'callout',
-      reverbSend: 0.25,
     });
   }
 }
 
 /** Sparkling ascending harp/chime glissando for Hand Clear reward */
 export function playHandClearSound(): void {
-  duckSfxForCallout(520);
+  duckSfxForCallout(480);
   const notes = [523.25, 659.25, 783.99, 987.77, 1318.51];
   notes.forEach((hz, idx) => {
     const delay = idx * 0.055;
     const isLast = idx === notes.length - 1;
     playSynthVoice({
       freq: hz,
-      durationSec: isLast ? 0.52 : 0.2,
+      durationSec: isLast ? 0.48 : 0.18,
       type: 'triangle',
       gainPeak: 0.135,
       attackSec: 0.006,
       sustainAt: 0.58,
       delaySec: delay,
       bus: 'callout',
-      reverbSend: 0.45,
-    });
-    playSynthVoice({
-      freq: hz * 2,
-      durationSec: isLast ? 0.44 : 0.14,
-      type: 'sine',
-      gainPeak: 0.055,
-      sustainAt: 0.38,
-      delaySec: delay,
-      bus: 'callout',
-      reverbSend: 0.45,
     });
   });
 }
 
 /** Heavy double warning pulse when Overloaded (>8 cards) */
 export function playOverloadSound(): void {
-  duckSfxForCallout(450);
+  duckSfxForCallout(420);
   playNoiseBurst({
-    durationSec: 0.06,
+    durationSec: 0.055,
     filterType: 'lowpass',
     freqStart: 600,
     gainPeak: 0.18,
@@ -691,12 +635,11 @@ export function playOverloadSound(): void {
     filterStartHz: 950,
     filterEndHz: 240,
     bus: 'callout',
-    reverbSend: 0.25,
   });
   playSynthVoice({
     freq: 150,
     endFreq: 78,
-    durationSec: 0.3,
+    durationSec: 0.28,
     type: 'sawtooth',
     gainPeak: 0.16,
     sustainAt: 0.7,
@@ -704,14 +647,13 @@ export function playOverloadSound(): void {
     filterEndHz: 190,
     delaySec: 0.14,
     bus: 'callout',
-    reverbSend: 0.28,
   });
   playSynthVoice({
     freq: 92,
     endFreq: 60,
-    durationSec: 0.32,
+    durationSec: 0.3,
     type: 'triangle',
-    gainPeak: 0.19,
+    gainPeak: 0.18,
     delaySec: 0.14,
     bus: 'callout',
   });
@@ -719,7 +661,7 @@ export function playOverloadSound(): void {
 
 /** Tense ascending synth sting when a +2/+4 chain escalates */
 export function playStackAlertSound(): void {
-  duckSfxForCallout(320);
+  duckSfxForCallout(300);
   playSynthVoice({
     freq: 440,
     endFreq: 587.33,
@@ -729,7 +671,6 @@ export function playStackAlertSound(): void {
     filterStartHz: 2200,
     filterEndHz: 1400,
     bus: 'callout',
-    reverbSend: 0.28,
   });
   playSynthVoice({
     freq: 587.33,
@@ -740,48 +681,43 @@ export function playStackAlertSound(): void {
     sustainAt: 0.56,
     delaySec: 0.075,
     bus: 'callout',
-    reverbSend: 0.35,
   });
 }
 
 /** Realistic two-ring brass desk bell for room Ping */
 export function playPingSound(): void {
-  duckSfxForCallout(450);
+  duckSfxForCallout(420);
   const taps = [0, 0.145];
   for (const d of taps) {
-    // Bell fundamental + inharmonic metallic overtones (2.0x and 2.76x)
     playSynthVoice({
       freq: 880,
-      durationSec: 0.38,
+      durationSec: 0.35,
       type: 'sine',
       gainPeak: 0.16,
       attackSec: 0.004,
       sustainAt: 0.42,
       delaySec: d,
       bus: 'callout',
-      reverbSend: 0.45,
     });
     playSynthVoice({
       freq: 1760,
-      durationSec: 0.26,
+      durationSec: 0.22,
       type: 'sine',
       gainPeak: 0.07,
       attackSec: 0.004,
       sustainAt: 0.28,
       delaySec: d,
       bus: 'callout',
-      reverbSend: 0.42,
     });
     playSynthVoice({
       freq: 2428,
-      durationSec: 0.16,
+      durationSec: 0.14,
       type: 'sine',
       gainPeak: 0.04,
       attackSec: 0.003,
       sustainAt: 0.2,
       delaySec: d,
       bus: 'callout',
-      reverbSend: 0.35,
     });
   }
 }
@@ -792,13 +728,12 @@ export function playChatPopSound(): void {
   playSynthVoice({
     freq: f,
     endFreq: f * 1.55,
-    durationSec: 0.08,
+    durationSec: 0.075,
     type: 'sine',
     gainPeak: 0.09,
     attackSec: 0.005,
     sustainAt: 0.3,
     bus: 'ui',
-    reverbSend: 0.28,
   });
 }
 
@@ -807,39 +742,25 @@ export function playUiTap(): void {
   playSynthVoice({
     freq: jitterFreq(520, 0.05),
     endFreq: 380,
-    durationSec: 0.032,
+    durationSec: 0.03,
     type: 'triangle',
     gainPeak: 0.06,
     attackSec: 0.003,
     sustainAt: 0.2,
     bus: 'ui',
-    reverbSend: 0.08,
   });
 }
 
-/** Full victorious brass + chime fanfare at match end */
+/** Victorious brass + chime fanfare at match end */
 export function playWinFanfare(): void {
-  duckSfxForCallout(850);
+  duckSfxForCallout(750);
   const melody: Array<[number, number, number]> = [
     [523.25, 0.13, 0],
     [659.25, 0.13, 0.11],
     [783.99, 0.14, 0.22],
-    [880.0, 0.14, 0.33],
-    [1046.5, 0.68, 0.45],
+    [1046.5, 0.6, 0.34],
   ];
   for (const [hz, dur, d] of melody) {
-    playSynthVoice({
-      freq: hz,
-      durationSec: dur,
-      type: 'sawtooth',
-      gainPeak: 0.13,
-      sustainAt: 0.65,
-      filterStartHz: 2600,
-      filterEndHz: 1400,
-      delaySec: d,
-      bus: 'callout',
-      reverbSend: 0.42,
-    });
     playSynthVoice({
       freq: hz,
       durationSec: dur,
@@ -848,19 +769,19 @@ export function playWinFanfare(): void {
       sustainAt: 0.62,
       delaySec: d,
       bus: 'callout',
-      reverbSend: 0.42,
     });
   }
-  [659.25, 783.99, 1318.51, 1567.98].forEach((hz, i) => {
+  [659.25, 783.99, 1318.51].forEach((hz, i) => {
     playSynthVoice({
       freq: hz,
-      durationSec: 0.65,
-      type: i < 2 ? 'triangle' : 'sine',
-      gainPeak: i < 2 ? 0.095 : 0.06,
-      sustainAt: 0.58,
-      delaySec: 0.45,
+      durationSec: 0.56,
+      type: i === 0 ? 'sawtooth' : 'sine',
+      gainPeak: i === 0 ? 0.08 : 0.07,
+      sustainAt: 0.56,
+      filterStartHz: i === 0 ? 2400 : undefined,
+      filterEndHz: i === 0 ? 1200 : undefined,
+      delaySec: 0.34,
       bus: 'callout',
-      reverbSend: 0.48,
     });
   });
 }
