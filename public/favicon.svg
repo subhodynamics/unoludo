@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#132620" />
+  <clipPath id="boardClip">
+    <rect x="6" y="6" width="52" height="52" rx="10" />
+  </clipPath>
+  <g clip-path="url(#boardClip)">
+    <polygon points="6,6 32,32 6,58" fill="#d93829" />
+    <polygon points="6,6 58,6 32,32" fill="#1e64d8" />
+    <polygon points="58,6 58,58 32,32" fill="#f0b21a" />
+    <polygon points="6,58 58,58 32,32" fill="#198754" />
+    <line x1="6" y1="6" x2="58" y2="58" stroke="#132620" stroke-width="2.5" />
+    <line x1="58" y1="6" x2="6" y2="58" stroke="#132620" stroke-width="2.5" />
+  </g>
+  <rect x="6" y="6" width="52" height="52" rx="10" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2" />
+  <circle cx="32" cy="32" r="11.5" fill="#fffdf8" stroke="#132620" stroke-width="2.5" />
+  <path d="M26 36l2-7 4 3 4-3 2 7H26zm0 2.5h12" fill="none" stroke="#132620" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
