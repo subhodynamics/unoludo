@@ -575,12 +575,12 @@
 
 .floating-comms-dock {
   position: fixed;
-  right: max(16px, env(safe-area-inset-right));
+  right: max(18px, env(safe-area-inset-right));
   bottom: calc(18px + env(safe-area-inset-bottom));
   z-index: 80;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  flex-direction: row;
+  align-items: center;
   gap: 8px;
 }
 
@@ -590,11 +590,11 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 44px;
+  min-height: 42px;
   padding: 0 14px;
   border-radius: var(--radius-pill);
-  border: 1.5px solid var(--border-strong);
-  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-tray);
   color: var(--ink-primary);
   font-family: var(--font-display);
   font-size: 0.84rem;
@@ -615,21 +615,18 @@
 }
 
 .floating-fab--chat {
-  background: var(--ink-primary);
-  color: var(--bg-surface);
-  border-color: var(--ink-primary);
-}
-
-.floating-fab--chat:hover:not(:disabled) {
-  opacity: 0.94;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
 }
 
 .floating-fab--ping.is-cooldown {
-  opacity: 0.72;
+  opacity: 0.65;
   cursor: default;
 }
 
-.floating-fab--ping.is-receiving {
+.floating-fab--ping.is-receiving,
+.comms-chip--ping.is-receiving {
   background: var(--yellow-bright);
   border-color: var(--yellow-lo);
   color: var(--ink-on-yellow);
@@ -637,27 +634,82 @@
 }
 
 .floating-fab-icon {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
+}
+
+.floating-fab-badge,
+.comms-chip-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--red);
+  color: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .floating-fab-badge {
   position: absolute;
   top: -5px;
   right: -4px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: var(--radius-pill);
-  background: var(--red);
-  color: #ffffff;
   border: 2px solid var(--bg-surface);
-  font-size: 0.74rem;
-  font-weight: 800;
+}
+
+/* Inline container-anchored Ping + Chat controls inside .hand-hud-pill on phone/tablet */
+.hand-comms-bar {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.comms-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.comms-chip:hover:not(:disabled) {
+  border-color: var(--ink-primary);
+}
+
+.comms-chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.comms-chip--chat {
+  background: var(--bg-surface);
+}
+
+.comms-chip--ping.is-cooldown {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.comms-chip-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
 }
 
 @keyframes dialogueSlideIn {
@@ -679,6 +731,23 @@
   86% { transform: rotate(8deg); }
 }
 
+@media (max-width: 1024px) {
+  .floating-comms-dock {
+    display: none;
+  }
+
+  .hand-comms-bar {
+    display: inline-flex;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 1024px) {
+  .comms-chip {
+    min-height: 40px;
+    padding: 0 12px;
+  }
+}
+
 @media (max-width: 960px) {
   .chat-dialogue-stack {
     top: calc(env(safe-area-inset-top) + 48px);
@@ -694,26 +763,13 @@
     padding: 8px 12px;
     font-size: 0.84rem;
   }
-
-  .floating-comms-dock {
-    right: max(10px, env(safe-area-inset-right));
-    bottom: calc(134px + env(safe-area-inset-bottom));
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .floating-fab {
-    min-height: 44px;
-    padding: 0 12px;
-    font-size: 0.8rem;
-  }
 }
 
 :root[data-reduce-motion='true'] .chat-dialogue-bubble,
 :root[data-reduce-motion='true'] .ping-dialogue-pill,
 :root[data-reduce-motion='true'] .ping-dialogue-icon,
-:root[data-reduce-motion='true'] .floating-fab--ping.is-receiving {
+:root[data-reduce-motion='true'] .floating-fab--ping.is-receiving,
+:root[data-reduce-motion='true'] .comms-chip--ping.is-receiving {
   animation: none !important;
 }
 
@@ -721,7 +777,8 @@
   .chat-dialogue-bubble,
   .ping-dialogue-pill,
   .ping-dialogue-icon,
-  .floating-fab--ping.is-receiving {
+  .floating-fab--ping.is-receiving,
+  .comms-chip--ping.is-receiving {
     animation: none;
   }
 }

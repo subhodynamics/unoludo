@@ -6,6 +6,7 @@ import {
   MessageSquare,
   Moon,
   RefreshCw,
+  ScrollText,
   Sun,
   Volume2,
   VolumeX,
@@ -574,14 +575,11 @@ export function GameWorkspace({
           <button
             type="button"
             className="btn btn--ghost btn--sm hud-chat-btn"
-            title="Open moves history and room chat"
-            onClick={() => openDrawer(unreadChat > 0 ? 'chat' : 'moves')}
+            title="Open moves history log"
+            onClick={() => openDrawer('moves')}
           >
-            <MessageSquare className="btn-icon" aria-hidden="true" />
-            <span className="hide-sm">Table Log</span>
-            {unreadChat > 0 && (
-              <span className="unread-badge tabular-num">{unreadChat}</span>
-            )}
+            <ScrollText className="btn-icon" aria-hidden="true" />
+            <span className="hide-sm">Moves</span>
           </button>
           <button
             type="button"
@@ -984,6 +982,38 @@ export function GameWorkspace({
               </button>
             )}
             <span className="hand-hint hide-sm">{promptText}</span>
+          </div>
+
+          {/* Mobile/Tablet Container-Anchored Comms Controls (Never overlaps board/dealer mat) */}
+          <div className="hand-comms-bar" aria-label="Quick room ping and chat">
+            {onSendPing && (
+              <button
+                type="button"
+                className={`comms-chip comms-chip--ping ${pingCooldown ? 'is-cooldown' : ''} ${
+                  pingAlert && pingAlert.senderSeat !== roomState.mySeat ? 'is-receiving' : ''
+                }`}
+                disabled={pingCooldown}
+                onClick={handleSendPingClick}
+                title="Ping everyone in this room"
+                aria-label="Ping players in this room"
+              >
+                <BellRing className="comms-chip-icon" aria-hidden="true" />
+                <span>{pingCooldown ? 'Sent!' : 'Ping'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="comms-chip comms-chip--chat"
+              onClick={() => openDrawer('chat')}
+              title="Open room chat"
+              aria-label={unreadChat > 0 ? `Open room chat (${unreadChat} unread)` : 'Open room chat'}
+            >
+              <MessageSquare className="comms-chip-icon" aria-hidden="true" />
+              <span>Chat</span>
+              {unreadChat > 0 && (
+                <span className="comms-chip-badge tabular-num">{unreadChat}</span>
+              )}
+            </button>
           </div>
         </div>
 
