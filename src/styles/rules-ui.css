@@ -806,12 +806,3 @@
   font-size: 0.82rem;
   font-weight: 700;
 }
-
-.solo-quick-row {
-  margin-top: 12px;
-}
-
-.solo-quick-btn {
-  border-style: dashed;
-  font-family: var(--font-display);
-}

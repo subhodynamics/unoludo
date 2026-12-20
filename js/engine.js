@@ -1178,7 +1178,12 @@
       return { ok: false, error: 'You may only play the card you just drew' };
     }
 
-    const prePlaySnapshot = cloneTurnSnapshot(state);
+    const needsCancelSnapshot =
+      !opts.noSnapshot &&
+      card.type !== 'skip' &&
+      card.type !== 'reverse' &&
+      card.type !== 'draw2';
+    const prePlaySnapshot = needsCancelSnapshot ? cloneTurnSnapshot(state) : null;
 
     // Remove from hand and place on discard pile
     player.hand.splice(cardIndex, 1);

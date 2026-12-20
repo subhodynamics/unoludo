@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bot, Moon, Sun, Trophy } from 'lucide-react';
+import { Moon, Sun, Trophy } from 'lucide-react';
 import type { ConnectionStatus } from '../hooks/useSocketGame';
 import type { ThemeMode } from '../hooks/useTheme';
 
@@ -10,7 +10,6 @@ interface LandingScreenProps {
   initialName: string;
   reconnectCode?: string;
   onToggleTheme: () => void;
-  onPlaySolo: (playerName: string) => void;
   onCreateRoom: (playerName: string) => void;
   onJoinRoom: (roomCode: string, playerName: string) => void;
   onReconnect: () => void;
@@ -26,7 +25,6 @@ export function LandingScreen({
   initialName,
   reconnectCode,
   onToggleTheme,
-  onPlaySolo,
   onCreateRoom,
   onJoinRoom,
   onReconnect,
@@ -173,17 +171,6 @@ export function LandingScreen({
                 </button>
               </div>
             </form>
-          </div>
-
-          <div className="solo-quick-row">
-            <button
-              type="button"
-              className="btn btn--secondary btn--full solo-quick-btn"
-              onClick={() => onPlaySolo(playerName.trim() || 'Player 1')}
-            >
-              <Bot className="btn-icon" aria-hidden="true" />
-              <span>Play Solo vs Bots (Instant · 0ms Lag)</span>
-            </button>
           </div>
 
           {reconnectCode && (

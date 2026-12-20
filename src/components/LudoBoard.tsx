@@ -406,10 +406,12 @@ export const LudoBoard = memo(function LudoBoard({
         scale = 0.68;
       }
 
+      const leftPct = ((col + 0.5 + ox) / 15) * 100;
+      const topPct = ((row + 0.5 + oy) / 15) * 100;
       return {
         token,
-        leftPct: ((col + 0.5 + ox) / 15) * 100,
-        topPct: ((row + 0.5 + oy) / 15) * 100,
+        txPct: (leftPct / 5.6) * 100,
+        tyPct: (topPct / 5.6) * 100,
         scale,
       };
     });
@@ -467,31 +469,34 @@ export const LudoBoard = memo(function LudoBoard({
               text: 'Out!',
               tone: 'deploy',
             });
-          } else if (t.progress !== prev.progress) {
-            nextLanded.push(t.id);
           }
         }
         prevMap.set(t.id, { progress: t.progress, status: t.status, shields: t.shields });
       }
     }
 
+    const timers: number[] = [];
     if (nextLanded.length > 0 && !reduceMotion) {
       setLandingIds(new Set(nextLanded));
-      const timer = window.setTimeout(() => setLandingIds(new Set()), 280);
-      if (nextHit.length === 0 && spawnedCallouts.length === 0) {
-        return () => window.clearTimeout(timer);
-      }
+      timers.push(window.setTimeout(() => setLandingIds(new Set()), 280));
     }
     if (nextHit.length > 0 && !reduceMotion) {
       setHitIds(new Set(nextHit));
-      window.setTimeout(() => setHitIds(new Set()), 360);
+      timers.push(window.setTimeout(() => setHitIds(new Set()), 360));
     }
     if (spawnedCallouts.length > 0) {
       setCallouts((prev) => [...prev, ...spawnedCallouts]);
       const ids = new Set(spawnedCallouts.map((c) => c.id));
-      window.setTimeout(() => {
-        setCallouts((prev) => prev.filter((c) => !ids.has(c.id)));
-      }, 950);
+      timers.push(
+        window.setTimeout(() => {
+          setCallouts((prev) => prev.filter((c) => !ids.has(c.id)));
+        }, 950)
+      );
+    }
+    if (timers.length > 0) {
+      return () => {
+        for (const t of timers) window.clearTimeout(t);
+      };
     }
   }, [game, reduceMotion]);
 
@@ -679,7 +684,7 @@ export const LudoBoard = memo(function LudoBoard({
 
         {/* Tokens */}
         <div className="board-tokens-layer">
-          {tokenPlacements.map(({ token, leftPct, topPct, scale }) => {
+          {tokenPlacements.map(({ token, txPct, tyPct, scale }) => {
             const actionBadge = selectableInfo.get(token.id);
             const isSelectable = Boolean(actionBadge);
             const isSelectedOwn = selectedOwnId === token.id;
@@ -701,13 +706,9 @@ export const LudoBoard = memo(function LudoBoard({
                 ]
                   .filter(Boolean)
                   .join(' ')}
-                style={
-                  {
-                    left: `${leftPct}%`,
-                    top: `${topPct}%`,
-                    '--tok-scale': String(scale),
-                  } as React.CSSProperties
-                }
+                style={{
+                  transform: `translate3d(calc(${txPct.toFixed(2)}% - 50%), calc(${tyPct.toFixed(2)}% - 50%), 0) scale(${scale})`,
+                }}
                 onClick={() => {
                   if (isSelectable) {
                     setHoveredTokenId(null);

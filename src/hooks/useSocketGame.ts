@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import type { ChatMessage, LeaderboardEntry, PingEvent, RoomState, ToastItem } from '../types';
-import type { LocalSoloSession } from '../utils/localGame';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'offline' | 'no_server';
 
@@ -112,7 +111,6 @@ function mergeChatLists(localList: ChatMessage[], serverList: ChatMessage[]): Ch
 
 export function useSocketGame() {
   const socketRef = useRef<Socket | null>(null);
-  const localSessionRef = useRef<LocalSoloSession | null>(null);
   const actionLockAtRef = useRef<number>(0);
   const [connected, setConnected] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
@@ -138,10 +136,6 @@ export function useSocketGame() {
 
   const send = useCallback(
     (payload: Record<string, unknown>) => {
-      if (localSessionRef.current) {
-        localSessionRef.current.handle(payload);
-        return;
-      }
       const type = String(payload.type || '');
       const isTurnAction =
         type === 'select_card' ||
@@ -155,7 +149,7 @@ export function useSocketGame() {
 
       if (isTurnAction) {
         const now = Date.now();
-        if (now - actionLockAtRef.current < 900) return;
+        if (now - actionLockAtRef.current < 350) return;
         actionLockAtRef.current = now;
       }
 
@@ -327,8 +321,6 @@ export function useSocketGame() {
 
     return () => {
       cancelled = true;
-      localSessionRef.current?.destroy();
-      localSessionRef.current = null;
       socket?.disconnect();
       socketRef.current = null;
     };
@@ -356,35 +348,7 @@ export function useSocketGame() {
     setSavedSession(cleared);
   }, []);
 
-  const startSoloGame = useCallback(
-    async (playerName: string) => {
-      localSessionRef.current?.destroy();
-      const { LocalSoloSession } = await import('../utils/localGame');
-      setChatMessages([]);
-      setLastPing(null);
-      const session = new LocalSoloSession(playerName, {
-        onState: (state) => setRoomState(state),
-        onChat: (_code, msg) => {
-          setChatMessages((prev) => [...prev.slice(-59), msg]);
-        },
-        onPing: (ping) => setLastPing(ping),
-        onError: (message) => showToast(message, 'error'),
-      });
-      localSessionRef.current = session;
-      session.handle({ type: 'start_game' });
-    },
-    [showToast]
-  );
-
   const leaveRoom = useCallback(() => {
-    if (localSessionRef.current) {
-      localSessionRef.current.destroy();
-      localSessionRef.current = null;
-      setRoomState(null);
-      setChatMessages([]);
-      setLastPing(null);
-      return;
-    }
     send({ type: 'leave_room' });
     const existing = loadSavedSession() || {};
     const cleared = { playerName: existing.playerName || '' };
@@ -449,7 +413,6 @@ export function useSocketGame() {
     toggleAutoRotate,
     rememberName,
     dismissReconnect,
-    startSoloGame,
     leaveRoom,
     copyInvite,
   };
