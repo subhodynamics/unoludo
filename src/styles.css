@@ -192,16 +192,14 @@ body {
 }
 
 html.is-playing,
-body.is-playing,
-html:has(.screen--game),
-body:has(.screen--game) {
+body.is-playing {
   height: 100% !important;
   max-height: 100dvh !important;
   overflow: hidden !important;
   overscroll-behavior: none;
 }
 
-.app-shell:has(.screen--game) {
+body.is-playing .app-shell {
   height: 100dvh;
   max-height: 100dvh;
   min-height: 0;
@@ -1259,7 +1257,6 @@ select:focus-visible {
   outline: 3px solid var(--ink-primary);
   outline-offset: 2px;
   box-shadow: 0 5px 12px rgba(0, 0, 0, 0.4);
-  animation: tokenPulse 1.1s ease-in-out infinite;
 }
 
 @media (hover: hover) {

@@ -38,6 +38,7 @@ export function App() {
     toggleAutoRotate,
     rememberName,
     dismissReconnect,
+    startSoloGame,
     leaveRoom,
     copyInvite,
   } = useSocketGame();
@@ -129,6 +130,10 @@ export function App() {
           initialName={savedSession?.playerName || ''}
           reconnectCode={canOfferReconnect ? savedSession?.roomCode : undefined}
           onToggleTheme={toggleTheme}
+          onPlaySolo={(playerName) => {
+            rememberName(playerName);
+            void startSoloGame(playerName);
+          }}
           onCreateRoom={(playerName) => {
             if (connectionStatus === 'no_server') {
               showToast(

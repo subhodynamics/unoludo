@@ -97,7 +97,6 @@
   min-height: 34px;
   padding: 0 14px;
   font-size: 0.84rem;
-  animation: caughtBounce 0.95s ease-in-out infinite;
 }
 
 .caught-btn:hover,
@@ -317,7 +316,7 @@
 
 .board-token {
   contain: layout style;
-  will-change: transform, left, top;
+  will-change: transform;
 }
 
 /* Tiered board trauma shake (bounded offset <= 5px, instant under reduce-motion) */
@@ -806,4 +805,13 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.82rem;
   font-weight: 700;
+}
+
+.solo-quick-row {
+  margin-top: 12px;
+}
+
+.solo-quick-btn {
+  border-style: dashed;
+  font-family: var(--font-display);
 }

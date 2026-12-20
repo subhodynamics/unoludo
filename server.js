@@ -85,6 +85,8 @@ function createAppServer() {
           .filter(Boolean);
 
   const io = new Server(server, {
+    perMessageDeflate: false,
+    httpCompression: false,
     cors: {
       origin: corsOrigin,
       methods: ['GET', 'POST'],

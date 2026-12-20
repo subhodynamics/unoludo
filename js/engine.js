@@ -1774,9 +1774,8 @@
     wouldColorTriggerCombo,
   };
 
+  root.LudoUnoEngine = exportsObj;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = exportsObj;
-  } else {
-    root.LudoUnoEngine = exportsObj;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

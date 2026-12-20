@@ -164,9 +164,8 @@
     FINISH_MODES,
   };
 
+  root.LudoUnoConstants = exportsObj;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = exportsObj;
-  } else {
-    root.LudoUnoConstants = exportsObj;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : window);
