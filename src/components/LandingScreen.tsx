@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Moon, Sun, Trophy } from 'lucide-react';
+import type { ConnectionStatus } from '../hooks/useSocketGame';
 import type { ThemeMode } from '../hooks/useTheme';
 
 interface LandingScreenProps {
   connected: boolean;
+  connectionStatus?: ConnectionStatus;
   theme: ThemeMode;
   initialName: string;
   reconnectCode?: string;
@@ -18,6 +20,7 @@ interface LandingScreenProps {
 
 export function LandingScreen({
   connected,
+  connectionStatus,
   theme,
   initialName,
   reconnectCode,
@@ -181,6 +184,16 @@ export function LandingScreen({
             </div>
           )}
 
+          {connectionStatus === 'no_server' && (
+            <div className="server-setup-banner" role="status">
+              <strong>Game server not connected</strong>
+              <span>
+                Vercel hosts the frontend only. Deploy <code>server.js</code> on Render/Railway and set{' '}
+                <code>VITE_SOCKET_URL</code> in Vercel to enable online rooms.
+              </span>
+            </div>
+          )}
+
           <footer className="landing-footer">
             <div className="footer-left-actions">
               <button type="button" className="btn btn--ghost btn--sm" onClick={onOpenRules}>
@@ -205,7 +218,13 @@ export function LandingScreen({
               </button>
             </div>
             <span className={`conn-pill ${connected ? 'is-connected' : 'is-offline'}`}>
-              {connected ? 'Online' : 'Connecting…'}
+              {connected
+                ? 'Online'
+                : connectionStatus === 'no_server'
+                ? 'Server Needed'
+                : connectionStatus === 'offline'
+                ? 'Reconnecting…'
+                : 'Connecting…'}
             </span>
           </footer>
         </div>

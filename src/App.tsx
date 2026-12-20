@@ -18,6 +18,7 @@ export function App() {
   const { reduceMotion, toggleReduceMotion } = useReduceMotion();
   const {
     connected,
+    connectionStatus,
     roomState,
     chatMessages,
     lastPing,
@@ -89,15 +90,30 @@ export function App() {
       {!roomState && (
         <LandingScreen
           connected={connected}
+          connectionStatus={connectionStatus}
           theme={theme}
           initialName={savedSession?.playerName || ''}
           reconnectCode={canOfferReconnect ? savedSession?.roomCode : undefined}
           onToggleTheme={toggleTheme}
           onCreateRoom={(playerName) => {
+            if (connectionStatus === 'no_server') {
+              showToast(
+                'Multiplayer backend not linked yet. Deploy server.js (e.g. Render) and set VITE_SOCKET_URL on Vercel.',
+                'error'
+              );
+              return;
+            }
             rememberName(playerName);
             send({ type: 'create_room', playerName });
           }}
           onJoinRoom={(roomCode, playerName) => {
+            if (connectionStatus === 'no_server') {
+              showToast(
+                'Multiplayer backend not linked yet. Deploy server.js (e.g. Render) and set VITE_SOCKET_URL on Vercel.',
+                'error'
+              );
+              return;
+            }
             rememberName(playerName);
             send({ type: 'join_room', roomCode, playerName });
           }}

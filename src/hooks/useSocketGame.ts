@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import type { ChatMessage, LeaderboardEntry, PingEvent, RoomState, ToastItem } from '../types';
 
+export type ConnectionStatus = 'connecting' | 'connected' | 'offline' | 'no_server';
+
+const CONFIGURED_SOCKET_URL = (import.meta.env.VITE_SOCKET_URL || '').trim().replace(/\/+$/, '');
+
 const STORAGE_KEY = 'ludouno_session_v1';
 const ROTATE_PREF_KEY = 'ludouno_autorotate_v1';
 const CHAT_KEY_PREFIX = 'ludouno_chat_';
@@ -108,6 +112,7 @@ function mergeChatLists(localList: ChatMessage[], serverList: ChatMessage[]): Ch
 export function useSocketGame() {
   const socketRef = useRef<Socket | null>(null);
   const [connected, setConnected] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [lastPing, setLastPing] = useState<PingEvent | null>(null);
@@ -134,117 +139,163 @@ export function useSocketGame() {
   }, []);
 
   useEffect(() => {
-    const socket = io({
-      transports: ['websocket', 'polling'],
-    });
-    socketRef.current = socket;
+    let cancelled = false;
+    let socket: Socket | null = null;
 
-    socket.on('connect', () => {
-      setConnected(true);
-      socket.emit('msg', { type: 'get_leaderboard' });
-      const sess = loadSavedSession();
-      const urlRoom = (new URLSearchParams(window.location.search).get('room') || '')
-        .trim()
-        .toUpperCase();
-      if (sess?.roomCode && sess?.sessionToken && (!urlRoom || urlRoom === sess.roomCode)) {
-        socket.emit('msg', {
-          type: 'rejoin_room',
-          roomCode: sess.roomCode,
-          sessionToken: sess.sessionToken,
-        });
-      }
-    });
+    const attachSocket = () => {
+      if (cancelled) return;
+      socket = io(CONFIGURED_SOCKET_URL || undefined, {
+        transports: ['websocket', 'polling'],
+        reconnectionAttempts: 10,
+        reconnectionDelay: 1500,
+        reconnectionDelayMax: 6000,
+      });
+      socketRef.current = socket;
 
-    socket.on('disconnect', () => {
-      setConnected(false);
-    });
-
-    socket.on('msg', (msg: any) => {
-      if (!msg || typeof msg.type !== 'string') return;
-
-      if (msg.type === 'joined') {
-        const current = loadSavedSession() || {};
-        const next: SavedSession = {
-          ...current,
-          roomCode: msg.roomCode,
-          sessionToken: msg.sessionToken,
-        };
-        saveSession(next);
-        setSavedSession(next);
-        setChatMessages(loadStoredChat(msg.roomCode));
-        const url = new URL(window.location.href);
-        url.searchParams.set('room', msg.roomCode);
-        window.history.replaceState({}, '', url.toString());
-        return;
-      }
-
-      if (msg.type === 'left_room') {
-        const current = loadSavedSession() || {};
-        const cleared: SavedSession = { playerName: current.playerName || '' };
-        saveSession(cleared);
-        setSavedSession(cleared);
-        setRoomState(null);
-        setChatMessages([]);
-        setLastPing(null);
-        const url = new URL(window.location.href);
-        url.searchParams.delete('room');
-        window.history.replaceState({}, '', url.toString());
-        return;
-      }
-
-      if (msg.type === 'rejoin_failed') {
-        const current = loadSavedSession() || {};
-        const cleared: SavedSession = { playerName: current.playerName || '' };
-        saveSession(cleared);
-        setSavedSession(cleared);
-        return;
-      }
-
-      if (msg.type === 'error') {
-        showToast(msg.message || 'Action rejected.', 'error');
-        return;
-      }
-
-      if (msg.type === 'chat_message' && msg.message && msg.roomCode) {
-        setChatMessages((prev) => {
-          const merged = mergeChatLists(prev, [msg.message as ChatMessage]);
-          saveStoredChat(msg.roomCode, merged);
-          return merged;
-        });
-        return;
-      }
-
-      if (msg.type === 'player_ping' && msg.ping) {
-        setLastPing(msg.ping as PingEvent);
-        return;
-      }
-
-      if (msg.type === 'leaderboard' && Array.isArray(msg.entries)) {
-        setLeaderboard((prev) => {
-          const merged = mergeLeaderboards(prev, msg.entries as LeaderboardEntry[]);
-          saveStoredLeaderboard(merged);
-          return merged;
-        });
-        return;
-      }
-
-      if (msg.type === 'state') {
-        const stateMsg = msg as RoomState;
-        if (stateMsg.serverNow) {
-          setClockOffsetMs(stateMsg.serverNow - Date.now());
+      socket.on('connect', () => {
+        setConnected(true);
+        setConnectionStatus('connected');
+        socket?.emit('msg', { type: 'get_leaderboard' });
+        const sess = loadSavedSession();
+        const urlRoom = (new URLSearchParams(window.location.search).get('room') || '')
+          .trim()
+          .toUpperCase();
+        if (sess?.roomCode && sess?.sessionToken && (!urlRoom || urlRoom === sess.roomCode)) {
+          socket?.emit('msg', {
+            type: 'rejoin_room',
+            roomCode: sess.roomCode,
+            sessionToken: sess.sessionToken,
+          });
         }
-        setRoomState(stateMsg);
-        if (stateMsg.roomCode) {
-          const localCached = loadStoredChat(stateMsg.roomCode);
-          const merged = mergeChatLists(localCached, stateMsg.chatHistory || []);
-          saveStoredChat(stateMsg.roomCode, merged);
-          setChatMessages(merged);
+      });
+
+      socket.on('disconnect', () => {
+        setConnected(false);
+        setConnectionStatus('offline');
+      });
+
+      socket.on('connect_error', () => {
+        setConnected(false);
+        setConnectionStatus('offline');
+      });
+
+      socket.on('msg', (msg: any) => {
+        if (!msg || typeof msg.type !== 'string') return;
+
+        if (msg.type === 'joined') {
+          const current = loadSavedSession() || {};
+          const next: SavedSession = {
+            ...current,
+            roomCode: msg.roomCode,
+            sessionToken: msg.sessionToken,
+          };
+          saveSession(next);
+          setSavedSession(next);
+          setChatMessages(loadStoredChat(msg.roomCode));
+          const url = new URL(window.location.href);
+          url.searchParams.set('room', msg.roomCode);
+          window.history.replaceState({}, '', url.toString());
+          return;
         }
-      }
-    });
+
+        if (msg.type === 'left_room') {
+          const current = loadSavedSession() || {};
+          const cleared: SavedSession = { playerName: current.playerName || '' };
+          saveSession(cleared);
+          setSavedSession(cleared);
+          setRoomState(null);
+          setChatMessages([]);
+          setLastPing(null);
+          const url = new URL(window.location.href);
+          url.searchParams.delete('room');
+          window.history.replaceState({}, '', url.toString());
+          return;
+        }
+
+        if (msg.type === 'rejoin_failed') {
+          const current = loadSavedSession() || {};
+          const cleared: SavedSession = { playerName: current.playerName || '' };
+          saveSession(cleared);
+          setSavedSession(cleared);
+          return;
+        }
+
+        if (msg.type === 'error') {
+          showToast(msg.message || 'Action rejected.', 'error');
+          return;
+        }
+
+        if (msg.type === 'chat_message' && msg.message && msg.roomCode) {
+          setChatMessages((prev) => {
+            const merged = mergeChatLists(prev, [msg.message as ChatMessage]);
+            saveStoredChat(msg.roomCode, merged);
+            return merged;
+          });
+          return;
+        }
+
+        if (msg.type === 'player_ping' && msg.ping) {
+          setLastPing(msg.ping as PingEvent);
+          return;
+        }
+
+        if (msg.type === 'leaderboard' && Array.isArray(msg.entries)) {
+          setLeaderboard((prev) => {
+            const merged = mergeLeaderboards(prev, msg.entries as LeaderboardEntry[]);
+            saveStoredLeaderboard(merged);
+            return merged;
+          });
+          return;
+        }
+
+        if (msg.type === 'state') {
+          const stateMsg = msg as RoomState;
+          if (stateMsg.serverNow) {
+            setClockOffsetMs(stateMsg.serverNow - Date.now());
+          }
+          setRoomState(stateMsg);
+          if (stateMsg.roomCode) {
+            const localCached = loadStoredChat(stateMsg.roomCode);
+            const merged = mergeChatLists(localCached, stateMsg.chatHistory || []);
+            saveStoredChat(stateMsg.roomCode, merged);
+            setChatMessages(merged);
+          }
+        }
+      });
+    };
+
+    // In production when no VITE_SOCKET_URL is configured (e.g. static Vercel),
+    // verify `/health` once before opening Socket.IO so we don't spam 404s.
+    if (!import.meta.env.DEV && !CONFIGURED_SOCKET_URL) {
+      fetch('/health', { cache: 'no-store' })
+        .then(async (res) => {
+          const ct = res.headers.get('content-type') || '';
+          if (res.ok && ct.includes('application/json')) {
+            const data = (await res.json()) as { ok?: boolean };
+            if (data?.ok) {
+              attachSocket();
+              return;
+            }
+          }
+          if (!cancelled) {
+            setConnected(false);
+            setConnectionStatus('no_server');
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setConnected(false);
+            setConnectionStatus('no_server');
+          }
+        });
+    } else {
+      attachSocket();
+    }
 
     return () => {
-      socket.disconnect();
+      cancelled = true;
+      socket?.disconnect();
+      socketRef.current = null;
     };
   }, [showToast]);
 
@@ -335,6 +386,7 @@ export function useSocketGame() {
 
   return {
     connected,
+    connectionStatus,
     roomState,
     chatMessages,
     lastPing,

@@ -32,7 +32,11 @@ function createAppServer() {
     const urlPath = (req.url || '/').split('?')[0];
 
     if (urlPath === '/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store',
+      });
       res.end(JSON.stringify({ ok: true, rooms: roomManager.rooms.size }));
       return;
     }
@@ -71,9 +75,18 @@ function createAppServer() {
     });
   });
 
+  const rawOrigins = (process.env.CORS_ORIGIN || '').trim();
+  const corsOrigin =
+    !rawOrigins || rawOrigins === '*'
+      ? '*'
+      : rawOrigins
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+
   const io = new Server(server, {
     cors: {
-      origin: '*',
+      origin: corsOrigin,
       methods: ['GET', 'POST'],
     },
   });

@@ -7,7 +7,7 @@
     "dev": "concurrently -k -n SERVER,CLIENT -c blue,green \"node --watch server.js\" \"vite --host 0.0.0.0\"",
     "dev:host": "concurrently -k -n SERVER,CLIENT -c blue,green \"node --watch server.js\" \"vite --host 0.0.0.0\"",
     "build": "tsc --noEmit && vite build",
-    "start": "NODE_ENV=production PORT=3000 node server.js",
+    "start": "NODE_ENV=production node server.js",
     "preview": "vite preview --host",
     "test": "node --test tests/*.test.js"
   },
