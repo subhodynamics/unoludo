@@ -35,10 +35,20 @@ export function LandingScreen({
   onOpenLeaderboard,
 }: LandingScreenProps) {
   const [playerName, setPlayerName] = useState(initialName);
+  const [slowWake, setSlowWake] = useState(false);
   const [roomCode, setRoomCode] = useState(() => {
     const param = new URLSearchParams(window.location.search).get('room') || '';
     return param.trim().toUpperCase().slice(0, 4);
   });
+
+  useEffect(() => {
+    if (connected || connectionStatus === 'no_server') {
+      setSlowWake(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowWake(true), 3500);
+    return () => window.clearTimeout(timer);
+  }, [connected, connectionStatus]);
 
   useEffect(() => {
     if (initialName && !playerName) {
@@ -235,6 +245,8 @@ export function LandingScreen({
                 ? 'Online'
                 : connectionStatus === 'no_server'
                 ? 'Server Needed'
+                : slowWake
+                ? 'Waking server (~30s)…'
                 : connectionStatus === 'offline'
                 ? 'Reconnecting…'
                 : 'Connecting…'}

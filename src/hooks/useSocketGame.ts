@@ -170,11 +170,16 @@ export function useSocketGame() {
 
     const attachSocket = () => {
       if (cancelled) return;
+      if (CONFIGURED_SOCKET_URL) {
+        // Trigger Render Free cold-start wake immediately in parallel with socket connect
+        fetch(`${CONFIGURED_SOCKET_URL}/health`, { mode: 'no-cors' }).catch(() => {});
+      }
       socket = io(CONFIGURED_SOCKET_URL || undefined, {
         transports: ['websocket', 'polling'],
-        reconnectionAttempts: 10,
+        timeout: 25000,
+        reconnectionAttempts: 24,
         reconnectionDelay: 1500,
-        reconnectionDelayMax: 6000,
+        reconnectionDelayMax: 4000,
       });
       socketRef.current = socket;
 
