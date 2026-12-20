@@ -1,0 +1,510 @@
+/* ==========================================================================
+   Fourfold — Floating Tabletop Drawer & Player-Colored Table Chat
+   Loaded right after src/styles.css
+   ========================================================================== */
+
+@keyframes drawerBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(28px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes chatMsgIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Floating Tabletop Drawer
+   -------------------------------------------------------------------------- */
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: rgba(8, 14, 12, 0.42);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  display: flex;
+  justify-content: flex-end;
+  animation: drawerBackdropFade 160ms ease-out;
+}
+
+.table-drawer {
+  width: min(392px, calc(100vw - 24px));
+  height: calc(100% - 24px);
+  margin: 12px;
+  border-radius: 20px;
+  background: var(--bg-tray);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid var(--border-hairline);
+  box-shadow: var(--shadow-lg);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  animation: drawerSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+/* Segmented Tabletop Pill Tabs */
+.panel-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+}
+
+.tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.tab-btn:hover {
+  color: var(--ink-primary);
+  background: var(--ghost-hover);
+}
+
+.tab-btn.is-active {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  border-color: var(--border-hairline);
+  box-shadow: var(--shadow-sm);
+}
+
+.tab-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.unread-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--blue);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Moves Log inside Drawer */
+.drawer-moves-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.game-log {
+  padding-right: 4px;
+}
+
+.log-item {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  font-size: 0.82rem;
+}
+
+/* --------------------------------------------------------------------------
+   Tabletop Chat Container (Full Drawer & Compact Lobby)
+   -------------------------------------------------------------------------- */
+
+.chat-box {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-box--compact {
+  max-height: 290px;
+}
+
+.chat-messages {
+  flex: 1;
+  min-height: 92px;
+  max-height: 220px;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 4px 4px 4px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.table-drawer .chat-messages {
+  max-height: none;
+}
+
+.chat-box--compact .chat-messages {
+  max-height: 160px;
+}
+
+/* Centered Tabletop Note Empty State */
+.chat-empty {
+  margin: auto;
+  max-width: 260px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border-strong);
+  color: var(--ink-muted);
+  font-size: 0.81rem;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
+}
+
+/* --------------------------------------------------------------------------
+   Player-Colored Message Bubbles & Miniature 3D Pawn Badge
+   -------------------------------------------------------------------------- */
+
+.chat-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  animation: chatMsgIn 160ms ease-out;
+}
+
+.chat-msg.is-mine {
+  align-items: flex-end;
+}
+
+.chat-msg-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.chat-msg.is-mine .chat-msg-meta {
+  flex-direction: row-reverse;
+}
+
+.chat-pawn-badge {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--card-border);
+  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+}
+
+.chat-pawn-badge--red {
+  background: radial-gradient(circle at 30% 25%, var(--red-hi), var(--red) 62%, var(--red-lo));
+}
+
+.chat-pawn-badge--blue {
+  background: radial-gradient(circle at 30% 25%, var(--blue-hi), var(--blue) 62%, var(--blue-lo));
+}
+
+.chat-pawn-badge--yellow {
+  background: radial-gradient(
+    circle at 30% 25%,
+    var(--yellow-hi),
+    var(--yellow-bright) 62%,
+    var(--yellow-lo)
+  );
+}
+
+.chat-pawn-badge--green {
+  background: radial-gradient(circle at 30% 25%, var(--green-hi), var(--green) 62%, var(--green-lo));
+}
+
+.chat-sender {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  letter-spacing: -0.01em;
+}
+
+.chat-time {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.chat-bubble {
+  max-width: 86%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 14px 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-primary);
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.4;
+  word-break: break-word;
+  box-shadow: var(--shadow-sm);
+}
+
+.chat-msg.is-mine .chat-bubble {
+  border-radius: 14px 14px 5px 14px;
+  border-width: 1.5px;
+}
+
+/* Seat-Colored Soft Tinted Bubbles (Override legacy .is-mine blue lock) */
+.chat-msg--red .chat-bubble,
+.chat-msg.is-mine.chat-msg--red .chat-bubble {
+  background: var(--red-soft);
+  border-color: var(--red-col-border);
+  color: var(--ink-primary);
+}
+
+.chat-msg--blue .chat-bubble,
+.chat-msg.is-mine.chat-msg--blue .chat-bubble {
+  background: var(--blue-soft);
+  border-color: var(--blue-col-border);
+  color: var(--ink-primary);
+}
+
+.chat-msg--yellow .chat-bubble,
+.chat-msg.is-mine.chat-msg--yellow .chat-bubble {
+  background: var(--yellow-soft);
+  border-color: var(--yellow-col-border);
+  color: var(--ink-primary);
+}
+
+.chat-msg--green .chat-bubble,
+.chat-msg.is-mine.chat-msg--green .chat-bubble {
+  background: var(--green-soft);
+  border-color: var(--green-col-border);
+  color: var(--ink-primary);
+}
+
+/* --------------------------------------------------------------------------
+   Tactile Quick-Reaction Game Chips
+   -------------------------------------------------------------------------- */
+
+.chat-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.chat-chip-btn {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 1px 2px rgba(16, 26, 22, 0.05);
+  transition:
+    transform 130ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 130ms ease,
+    color 130ms ease,
+    box-shadow 130ms ease,
+    background-color 130ms ease;
+}
+
+.chat-chip-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.chat-chip-btn:active {
+  transform: translateY(0);
+  box-shadow: none;
+}
+
+/* --------------------------------------------------------------------------
+   Unified Felt Tray Pill Input & Send Button
+   -------------------------------------------------------------------------- */
+
+.chat-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-hairline);
+  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.chat-form:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.chat-form:has(.chat-input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.chat-form .chat-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 0.94rem;
+  line-height: 1.3;
+}
+
+.chat-form .chat-input:focus {
+  outline: none;
+}
+
+.chat-form .chat-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.chat-form .chat-send-btn {
+  min-height: 36px;
+  min-width: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.chat-form .chat-send-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* --------------------------------------------------------------------------
+   Mobile & Coarse Pointer Adaptation
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 600px) {
+  .table-drawer {
+    width: 100vw;
+    height: 100%;
+    margin: 0;
+    border-radius: 0;
+    border: none;
+    padding:
+      calc(12px + env(safe-area-inset-top))
+      14px
+      calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .chat-form .chat-input {
+    font-size: 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  .chat-box--compact {
+    max-height: 340px;
+  }
+
+  .tab-btn,
+  .chat-chip-btn,
+  .chat-form .chat-input,
+  .chat-form .chat-send-btn {
+    min-height: 44px;
+  }
+
+  .chat-form .chat-input {
+    font-size: 16px;
+  }
+
+  .chat-chip-btn {
+    padding: 0 13px;
+    font-size: 0.8rem;
+  }
+
+  .chat-form .chat-send-btn {
+    min-width: 44px;
+    padding: 0 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer-backdrop,
+  .table-drawer,
+  .chat-msg {
+    animation: none;
+  }
+
+  .chat-chip-btn,
+  .tab-btn,
+  .chat-form {
+    transition: none;
+  }
+}

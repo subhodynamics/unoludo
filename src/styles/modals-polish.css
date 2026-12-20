@@ -1,0 +1,581 @@
+/* ==========================================================================
+   Fourfold — Modals & Tabletop Micro-Polish
+   Loaded immediately after src/styles.css
+   ========================================================================== */
+
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ==========================================================================
+   Global Micro-Polish: Focus States, Scrollbars, Toasts
+   ========================================================================== */
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+:root[data-theme='dark'] button:focus-visible,
+:root[data-theme='dark'] input:focus-visible,
+:root[data-theme='dark'] select:focus-visible,
+:root[data-theme='dark'] a:focus-visible,
+:root[data-theme='dark'] [role='button']:focus-visible,
+:root[data-theme='dark'] [tabindex]:focus-visible {
+  outline-color: var(--blue-hi);
+}
+
+html,
+.modal-card {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+.toast-region {
+  max-width: calc(100vw - 24px);
+  align-items: center;
+}
+
+.toast {
+  max-width: min(420px, 100%);
+  text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.35;
+  animation: toastSlideIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.toast--error {
+  border-color: var(--red-lo);
+}
+
+.toast--success {
+  border-color: var(--green-lo);
+}
+
+/* ==========================================================================
+   Modal Surface & Typography
+   ========================================================================== */
+
+.modal-backdrop {
+  backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
+  animation: modalFadeIn 150ms ease-out both;
+}
+
+.modal-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+  padding: 24px;
+  scrollbar-gutter: stable;
+  animation: modalPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.modal-card::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.modal-card::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 12px 0;
+}
+
+.modal-card::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-pill);
+}
+
+.modal-card::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+.modal-header h2 {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  color: var(--ink-primary);
+}
+
+.modal-sub {
+  margin: 0 0 18px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+/* ==========================================================================
+   WildColorModal — Tactile Color Tokens
+   ========================================================================== */
+
+.wild-color-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wild-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 108px;
+  padding: 16px 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  box-shadow: 0 2px 0 var(--border-hairline), var(--shadow-sm);
+  color: var(--ink-primary);
+  transition:
+    transform 140ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.wild-choice-btn:hover {
+  transform: translateY(-2px);
+}
+
+.wild-choice-btn:active {
+  transform: translateY(1px);
+  box-shadow: var(--shadow-sm);
+}
+
+.wild-choice-btn--red:hover {
+  background: var(--red-soft);
+  border-color: var(--red-col-border);
+  box-shadow: 0 6px 14px rgba(207, 46, 36, 0.14), 0 2px 0 var(--red-col-border);
+}
+
+.wild-choice-btn--blue:hover {
+  background: var(--blue-soft);
+  border-color: var(--blue-col-border);
+  box-shadow: 0 6px 14px rgba(28, 94, 209, 0.14), 0 2px 0 var(--blue-col-border);
+}
+
+.wild-choice-btn--yellow:hover {
+  background: var(--yellow-soft);
+  border-color: var(--yellow-col-border);
+  box-shadow: 0 6px 14px rgba(200, 133, 0, 0.16), 0 2px 0 var(--yellow-col-border);
+}
+
+.wild-choice-btn--green:hover {
+  background: var(--green-soft);
+  border-color: var(--green-col-border);
+  box-shadow: 0 6px 14px rgba(20, 122, 75, 0.14), 0 2px 0 var(--green-col-border);
+}
+
+.wild-choice-swatch {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 2.5px solid var(--board-token-rim);
+  box-shadow:
+    0 4px 8px rgba(16, 26, 22, 0.24),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.26),
+    inset 0 2px 4px rgba(255, 255, 255, 0.38);
+}
+
+.wild-choice-swatch::after {
+  content: '';
+  position: absolute;
+  inset: 20%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.4), transparent 72%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+}
+
+.wild-choice-btn--red .wild-choice-swatch {
+  background: radial-gradient(circle at 32% 28%, var(--red-hi), var(--red) 58%, var(--red-lo));
+}
+
+.wild-choice-btn--blue .wild-choice-swatch {
+  background: radial-gradient(circle at 32% 28%, var(--blue-hi), var(--blue) 58%, var(--blue-lo));
+}
+
+.wild-choice-btn--yellow .wild-choice-swatch {
+  background: radial-gradient(circle at 32% 28%, var(--yellow-hi), var(--yellow-bright) 58%, var(--yellow-lo));
+}
+
+.wild-choice-btn--green .wild-choice-swatch {
+  background: radial-gradient(circle at 32% 28%, var(--green-hi), var(--green) 58%, var(--green-lo));
+}
+
+.wild-choice-label {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  color: var(--ink-primary);
+}
+
+.wild-deploy-tag {
+  font-size: 0.76rem;
+  font-weight: 800;
+  line-height: 1.2;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--green-col-border);
+  background: var(--green-soft);
+  color: var(--green-dark);
+}
+
+.wild-choice-btn--red .wild-deploy-tag {
+  background: var(--red-soft);
+  border-color: var(--red-col-border);
+  color: var(--red-dark);
+}
+
+.wild-choice-btn--blue .wild-deploy-tag {
+  background: var(--blue-soft);
+  border-color: var(--blue-col-border);
+  color: var(--blue-dark);
+}
+
+.wild-choice-btn--yellow .wild-deploy-tag {
+  background: var(--yellow-bright);
+  border-color: var(--yellow-lo);
+  color: var(--ink-on-yellow);
+}
+
+.wild-choice-btn--green .wild-deploy-tag {
+  background: var(--green-soft);
+  border-color: var(--green-col-border);
+  color: var(--green-dark);
+}
+
+/* ==========================================================================
+   RulesModal — 2x2 Tabletop Rule Blocks
+   ========================================================================== */
+
+.rules-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.rule-block {
+  border-top: none;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  padding: 14px 16px;
+}
+
+.rule-block h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  color: var(--ink-primary);
+}
+
+.rule-pip {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1.5px solid var(--board-token-rim);
+  box-shadow: 0 1px 2px rgba(16, 26, 22, 0.22);
+}
+
+.rule-pip--red {
+  background: radial-gradient(circle at 32% 28%, var(--red-hi), var(--red) 62%, var(--red-lo));
+}
+
+.rule-pip--blue {
+  background: radial-gradient(circle at 32% 28%, var(--blue-hi), var(--blue) 62%, var(--blue-lo));
+}
+
+.rule-pip--yellow {
+  background: radial-gradient(circle at 32% 28%, var(--yellow-hi), var(--yellow-bright) 62%, var(--yellow-lo));
+}
+
+.rule-pip--green {
+  background: radial-gradient(circle at 32% 28%, var(--green-hi), var(--green) 62%, var(--green-lo));
+}
+
+.rule-block ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.86rem;
+  line-height: 1.48;
+  color: var(--ink-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+/* ==========================================================================
+   GameOverModal — Winner Pawn Crest & Standings
+   ========================================================================== */
+
+.gameover-hero {
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.gameover-crest {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  margin: 0 auto 12px;
+  border: 3px solid var(--board-token-rim);
+  box-shadow:
+    0 8px 18px rgba(16, 26, 22, 0.28),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.26),
+    inset 0 3px 5px rgba(255, 255, 255, 0.4);
+}
+
+.gameover-crest-cap {
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.42), transparent 70%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+}
+
+.gameover-crest--red {
+  background: radial-gradient(circle at 32% 28%, var(--red-hi), var(--red) 58%, var(--red-lo));
+}
+
+.gameover-crest--blue {
+  background: radial-gradient(circle at 32% 28%, var(--blue-hi), var(--blue) 58%, var(--blue-lo));
+}
+
+.gameover-crest--yellow {
+  background: radial-gradient(circle at 32% 28%, var(--yellow-hi), var(--yellow-bright) 58%, var(--yellow-lo));
+}
+
+.gameover-crest--green {
+  background: radial-gradient(circle at 32% 28%, var(--green-hi), var(--green) 58%, var(--green-lo));
+}
+
+.gameover-hero h2 {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--ink-primary);
+}
+
+.gameover-hero .modal-sub {
+  margin-bottom: 0;
+}
+
+.standings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 20px;
+  border-top: none;
+}
+
+.standing-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid transparent;
+  font-size: 0.88rem;
+}
+
+.standing-row.is-winner {
+  background: var(--green-soft);
+  border-color: var(--green-col-border);
+}
+
+.standing-row .color-dot {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--board-token-rim);
+  box-shadow: 0 1px 3px rgba(16, 26, 22, 0.22);
+}
+
+.standing-row .color-dot--red {
+  background: radial-gradient(circle at 32% 28%, var(--red-hi), var(--red) 60%, var(--red-lo));
+}
+
+.standing-row .color-dot--blue {
+  background: radial-gradient(circle at 32% 28%, var(--blue-hi), var(--blue) 60%, var(--blue-lo));
+}
+
+.standing-row .color-dot--yellow {
+  background: radial-gradient(circle at 32% 28%, var(--yellow-hi), var(--yellow-bright) 60%, var(--yellow-lo));
+}
+
+.standing-row .color-dot--green {
+  background: radial-gradient(circle at 32% 28%, var(--green-hi), var(--green) 60%, var(--green-lo));
+}
+
+.standing-rank {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.9rem;
+  width: 26px;
+  flex-shrink: 0;
+  color: var(--ink-secondary);
+}
+
+.standing-row.is-winner .standing-rank {
+  color: var(--green-dark);
+}
+
+.standing-name {
+  font-weight: 700;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-primary);
+}
+
+.standing-counts {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.gameover-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* ==========================================================================
+   Touch Targets & Responsive Stacking (<= 640px)
+   ========================================================================== */
+
+@media (pointer: coarse) {
+  .modal-header .btn,
+  .gameover-actions .btn,
+  .wild-choice-btn {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop {
+    padding: 12px;
+  }
+
+  .modal-card {
+    padding: 18px 16px;
+    border-radius: 18px;
+    max-height: 92dvh;
+  }
+
+  .rules-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .wild-color-grid {
+    gap: 10px;
+  }
+
+  .wild-choice-btn {
+    padding: 14px 10px;
+    min-height: 96px;
+  }
+
+  .standing-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding: 10px;
+  }
+
+  .standing-counts {
+    flex-basis: 100%;
+    padding-left: 36px;
+    font-size: 0.78rem;
+    white-space: normal;
+  }
+
+  .gameover-actions {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .gameover-actions .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal-card,
+  .toast {
+    animation: none;
+  }
+
+  .wild-choice-btn {
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .wild-choice-btn:hover,
+  .wild-choice-btn:active {
+    transform: none;
+  }
+}

@@ -1,0 +1,790 @@
+/* ==========================================================================
+   Fourfold — Landing & Lobby Tabletop Surface Craft
+   Imported right after src/styles.css
+   ========================================================================== */
+
+/* Tactile Tabletop Box / Tray Surface */
+.landing-card,
+.lobby-card {
+  background: var(--bg-tray);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow:
+    var(--shadow-lg),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+:root[data-theme='dark'] .landing-card,
+:root[data-theme='dark'] .lobby-card {
+  box-shadow:
+    var(--shadow-lg),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* ==========================================================================
+   Landing Screen
+   ========================================================================== */
+
+.landing-hero-art {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+  border-radius: var(--radius-md);
+  background:
+    radial-gradient(circle at 28% 32%, #244a3f 0%, #17342b 64%, #10241e 100%);
+  border: 1px solid #132b23;
+  box-shadow:
+    var(--shadow-sm),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme='dark'] .landing-hero-art {
+  background:
+    radial-gradient(circle at 28% 32%, #1b3831 0%, #10241f 64%, #091512 100%);
+  border-color: var(--border-strong);
+}
+
+/* Fanned 4-color mini cards with inner tilted ovals */
+.hero-card-fan {
+  display: flex;
+  align-items: center;
+  padding-left: 4px;
+}
+
+.mini-hero-card {
+  position: relative;
+  width: 38px;
+  height: 54px;
+  border-radius: 8px;
+  border: 2.5px solid var(--card-border);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.mini-hero-card--red {
+  background: radial-gradient(circle at 30% 22%, var(--red-hi), var(--red) 62%, var(--red-lo));
+  transform: rotate(-12deg) translateY(3px);
+}
+.mini-hero-card--blue {
+  background: radial-gradient(circle at 30% 22%, var(--blue-hi), var(--blue) 62%, var(--blue-lo));
+  transform: rotate(-4deg);
+  margin-left: -9px;
+}
+.mini-hero-card--yellow {
+  background: radial-gradient(circle at 30% 22%, var(--yellow-hi), var(--yellow-bright) 62%, var(--yellow-lo));
+  color: var(--ink-on-yellow);
+  transform: rotate(4deg);
+  margin-left: -9px;
+}
+.mini-hero-card--green {
+  background: radial-gradient(circle at 30% 22%, var(--green-hi), var(--green) 62%, var(--green-lo));
+  transform: rotate(12deg) translateY(3px);
+  margin-left: -9px;
+}
+
+.mini-hero-oval {
+  width: 26px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  transform: rotate(-14deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mini-hero-card--yellow .mini-hero-oval {
+  background: rgba(255, 255, 255, 0.42);
+  border-color: rgba(17, 24, 39, 0.18);
+}
+
+.mini-hero-glyph {
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  font-weight: 800;
+  line-height: 1;
+  transform: rotate(14deg);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.mini-hero-card--yellow .mini-hero-glyph {
+  text-shadow: none;
+}
+
+/* 4 Tactile 3D Pawns in Hero */
+.hero-pawn-cluster {
+  display: grid;
+  grid-template-columns: repeat(2, 24px);
+  gap: 7px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(8, 18, 15, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.26);
+}
+
+.hero-pawn {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--board-token-rim);
+  box-shadow:
+    0 3px 6px rgba(0, 0, 0, 0.42),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.25),
+    inset 0 2px 3px rgba(255, 255, 255, 0.38);
+}
+
+.hero-pawn--red {
+  background: radial-gradient(circle at 32% 28%, var(--red-hi), var(--red) 58%, var(--red-lo));
+}
+.hero-pawn--blue {
+  background: radial-gradient(circle at 32% 28%, var(--blue-hi), var(--blue) 58%, var(--blue-lo));
+}
+.hero-pawn--yellow {
+  background: radial-gradient(circle at 32% 28%, var(--yellow-hi), var(--yellow-bright) 58%, var(--yellow-lo));
+}
+.hero-pawn--green {
+  background: radial-gradient(circle at 32% 28%, var(--green-hi), var(--green) 58%, var(--green-lo));
+}
+
+.hero-pawn-cap {
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.42), transparent 70%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+}
+
+.landing-header {
+  margin-bottom: 18px;
+}
+
+.landing-title {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--ink-primary);
+}
+
+.landing-subtitle {
+  margin-top: 5px;
+  font-size: 0.94rem;
+  color: var(--ink-secondary);
+}
+
+.landing-body .field-group {
+  margin-bottom: 18px;
+}
+
+.landing-body .text-input {
+  box-shadow: inset 0 1px 2px rgba(16, 26, 22, 0.06);
+}
+
+.landing-actions {
+  display: grid;
+  gap: 14px;
+}
+
+.action-panel {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.panel-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.04rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink-primary);
+}
+
+.panel-copy {
+  margin: 0 0 4px;
+  font-size: 0.87rem;
+  color: var(--ink-secondary);
+}
+
+.join-row {
+  margin-top: 0;
+}
+
+.action-divider {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.76rem;
+}
+
+.reconnect-banner {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+}
+
+.reconnect-info strong {
+  color: var(--ink-primary);
+}
+
+.reconnect-info span {
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+}
+
+.landing-footer {
+  margin-top: 20px;
+  padding-top: 14px;
+  flex-wrap: wrap;
+}
+
+.conn-pill {
+  font-size: 0.78rem;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.conn-pill.is-connected {
+  background: var(--green-soft);
+  border-color: var(--green-col-border);
+  color: var(--green-dark);
+}
+
+.conn-pill.is-offline {
+  background: var(--red-soft);
+  border-color: var(--red-col-border);
+  color: var(--red-dark);
+}
+
+/* ==========================================================================
+   Lobby Screen
+   ========================================================================== */
+
+.lobby-header {
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.lobby-title-block {
+  gap: 12px;
+}
+
+/* Compact 4-Pawn Felt Medallion Emblem */
+.lobby-emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  place-items: center;
+  flex-shrink: 0;
+  background: radial-gradient(circle at 32% 28%, #244a3f 0%, #17342b 68%, #10241e 100%);
+  border: 1.5px solid #162e27;
+  box-shadow:
+    var(--shadow-sm),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme='dark'] .lobby-emblem {
+  background: radial-gradient(circle at 32% 28%, #1c3a32 0%, #10241f 68%, #0a1714 100%);
+  border-color: var(--border-strong);
+}
+
+.lobby-emblem-pawn {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--board-token-rim);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35);
+}
+
+.lobby-emblem-pawn--red {
+  background: radial-gradient(circle at 32% 28%, var(--red-hi), var(--red) 60%, var(--red-lo));
+}
+.lobby-emblem-pawn--blue {
+  background: radial-gradient(circle at 32% 28%, var(--blue-hi), var(--blue) 60%, var(--blue-lo));
+}
+.lobby-emblem-pawn--yellow {
+  background: radial-gradient(circle at 32% 28%, var(--yellow-hi), var(--yellow-bright) 60%, var(--yellow-lo));
+}
+.lobby-emblem-pawn--green {
+  background: radial-gradient(circle at 32% 28%, var(--green-hi), var(--green) 60%, var(--green-lo));
+}
+
+.lobby-title {
+  font-family: var(--font-display);
+  font-size: 1.62rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.room-code-box {
+  flex-wrap: wrap;
+}
+
+.room-badge {
+  background: var(--bg-surface);
+  border-color: var(--border-hairline);
+  box-shadow: var(--shadow-sm);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.room-badge:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+
+.room-badge-code {
+  font-family: var(--font-display);
+}
+
+/* 4-Corner Tactile Seats */
+.lobby-seats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 16px;
+}
+
+.seat-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+/* Subtle full-border + soft hue tint for occupied seats (no one-sided accent bars) */
+.seat-card--red.is-occupied {
+  background: var(--red-soft);
+  border-color: var(--red-col-border);
+}
+.seat-card--blue.is-occupied {
+  background: var(--blue-soft);
+  border-color: var(--blue-col-border);
+}
+.seat-card--yellow.is-occupied {
+  background: var(--yellow-soft);
+  border-color: var(--yellow-col-border);
+}
+.seat-card--green.is-occupied {
+  background: var(--green-soft);
+  border-color: var(--green-col-border);
+}
+
+.seat-card.is-me {
+  box-shadow: var(--shadow-md);
+}
+.seat-card--red.is-me { border-color: var(--red); }
+.seat-card--blue.is-me { border-color: var(--blue); }
+.seat-card--yellow.is-me { border-color: var(--yellow); }
+.seat-card--green.is-me { border-color: var(--green); }
+
+/* 3D Molded Pawn Disc matching active board tokens */
+.lobby-seat-pawn {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 2px solid var(--board-token-rim);
+  box-shadow:
+    0 3px 6px rgba(0, 0, 0, 0.36),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.25),
+    inset 0 2px 3px rgba(255, 255, 255, 0.38);
+}
+
+.lobby-seat-pawn--red {
+  background: radial-gradient(circle at 32% 28%, var(--red-hi), var(--red) 58%, var(--red-lo));
+}
+.lobby-seat-pawn--blue {
+  background: radial-gradient(circle at 32% 28%, var(--blue-hi), var(--blue) 58%, var(--blue-lo));
+}
+.lobby-seat-pawn--yellow {
+  background: radial-gradient(circle at 32% 28%, var(--yellow-hi), var(--yellow-bright) 58%, var(--yellow-lo));
+}
+.lobby-seat-pawn--green {
+  background: radial-gradient(circle at 32% 28%, var(--green-hi), var(--green) 58%, var(--green-lo));
+}
+
+.lobby-seat-pawn-cap {
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.38), transparent 70%);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  pointer-events: none;
+}
+
+.seat-card.is-open .lobby-seat-pawn {
+  opacity: 0.72;
+}
+
+.seat-color-name {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--ink-secondary);
+}
+
+.seat-card--red.is-occupied .seat-color-name { color: var(--red-dark); }
+.seat-card--blue.is-occupied .seat-color-name { color: var(--blue-dark); }
+.seat-card--yellow.is-occupied .seat-color-name { color: var(--yellow-dark); }
+.seat-card--green.is-occupied .seat-color-name { color: var(--green-dark); }
+
+.seat-status-pill {
+  font-size: 0.75rem;
+  padding: 2px 9px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+}
+
+.seat-status-pill.is-online {
+  background: var(--green-soft);
+  border-color: var(--green-col-border);
+  color: var(--green-dark);
+}
+
+.seat-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.seat-player-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seat-card.is-open .seat-player-name {
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.seat-you-tag {
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  flex-shrink: 0;
+}
+
+/* Settings & Select Inputs */
+.lobby-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  align-items: center;
+}
+
+.setting-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 0;
+}
+
+.setting-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.select-wrap .select-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 34px 0 12px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.select-wrap .select-input:hover:not(:disabled) {
+  border-color: var(--ink-secondary);
+}
+
+.select-wrap .select-input:disabled {
+  opacity: 0.72;
+  cursor: default;
+  background: var(--bg-subtle);
+  box-shadow: none;
+}
+
+.select-chevron {
+  position: absolute;
+  right: 11px;
+  width: 16px;
+  height: 16px;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+/* Tactile Tabletop Turn-Timer Switch */
+.toggle-item {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 10px;
+  padding: 6px 12px 6px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.toggle-item:hover:not(.is-disabled) {
+  border-color: var(--border-strong);
+}
+
+.toggle-item.is-disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.toggle-item input.toggle-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  border: 1px solid var(--border-strong);
+  cursor: inherit;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.toggle-item input.toggle-switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.toggle-item input.toggle-switch:checked {
+  background: var(--green);
+  border-color: var(--green-lo);
+}
+
+.toggle-item input.toggle-switch:checked::before {
+  transform: translateX(16px);
+}
+
+.mode-hint-line {
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
+/* Table Chat Toggle Bar & Felt Tray */
+.lobby-chat-section {
+  margin-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lobby-chat-toggle {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.lobby-chat-toggle:hover {
+  background: var(--bg-panel);
+  border-color: var(--border-strong);
+}
+
+.lobby-chat-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lobby-chat-count {
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 800;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lobby-chat-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-muted);
+  transition: transform 160ms ease;
+}
+
+.lobby-chat-toggle.is-open .lobby-chat-chevron {
+  transform: rotate(180deg);
+}
+
+.lobby-chat-tray {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  box-shadow: inset 0 1px 3px rgba(16, 26, 22, 0.08);
+}
+
+:root[data-theme='dark'] .lobby-chat-tray {
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+/* ==========================================================================
+   Responsive & Touch Targets
+   ========================================================================== */
+
+@media (pointer: coarse) {
+  .room-badge,
+  .lobby-chat-toggle,
+  .toggle-item,
+  .select-wrap .select-input {
+    min-height: 44px;
+  }
+
+  .seat-actions .btn--xs {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .lobby-seats {
+    grid-template-columns: 1fr;
+  }
+
+  .lobby-settings {
+    grid-template-columns: 1fr;
+  }
+
+  .lobby-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .lobby-host-btns {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .lobby-host-btns .btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  .landing-hero-art {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .mini-hero-card {
+    width: 34px;
+    height: 48px;
+  }
+
+  .mini-hero-oval {
+    width: 23px;
+    height: 32px;
+  }
+
+  .reconnect-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .reconnect-btns {
+    justify-content: flex-end;
+  }
+}
