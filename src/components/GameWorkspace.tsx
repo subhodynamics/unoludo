@@ -17,6 +17,7 @@ import { useModalFocus } from '../hooks/useModalFocus';
 import type { ThemeMode } from '../hooks/useTheme';
 import type { Card, ChatMessage, PingEvent, RoomState } from '../types';
 import {
+  getSoundVolume,
   isSoundMuted,
   playCardDraw,
   playCardSnap,
@@ -26,12 +27,15 @@ import {
   playOverloadSound,
   playPieceHit,
   playPieceMove,
+  playPieceReward,
   playPingSound,
   playStackAlertSound,
+  playUiTap,
   playUnoCallSound,
   playWinFanfare,
   playYourTurnChime,
   setSoundMuted,
+  setSoundVolume,
 } from '../utils/sound';
 import { ChatBox } from './ChatBox';
 import { LudoBoard } from './LudoBoard';
@@ -151,6 +155,7 @@ export function GameWorkspace({
   const [unreadChat, setUnreadChat] = useState(0);
   const [showAllLogs, setShowAllLogs] = useState(false);
   const [muted, setMuted] = useState(() => isSoundMuted());
+  const [soundVol, setSoundVol] = useState(() => Math.round(getSoundVolume() * 100));
   const [boardShake, setBoardShake] = useState<'light' | 'heavy' | null>(null);
   const [chatBubbles, setChatBubbles] = useState<ChatMessage[]>([]);
   const [pingAlert, setPingAlert] = useState<PingEvent | null>(null);
@@ -360,13 +365,13 @@ export function GameWorkspace({
 
   useEffect(() => {
     const summary = g?.lastMove?.summary || '';
-    if (
-      summary &&
-      summary !== prevLastMoveSummaryRef.current &&
-      (summary.includes('hit ') || summary.includes('sent '))
-    ) {
-      playPieceHit();
-      triggerBoardShake(summary.includes('sent ') ? 'heavy' : 'light');
+    if (summary && summary !== prevLastMoveSummaryRef.current) {
+      if (summary.includes('hit ') || summary.includes('sent ')) {
+        playPieceHit();
+        triggerBoardShake(summary.includes('sent ') ? 'heavy' : 'light');
+      } else if (summary.includes('brought a piece out') || summary.includes('home')) {
+        playPieceReward();
+      }
     }
     prevLastMoveSummaryRef.current = summary;
   }, [g?.lastMove, triggerBoardShake]);
@@ -483,9 +488,18 @@ export function GameWorkspace({
     const next = !muted;
     setMuted(next);
     setSoundMuted(next);
+    if (!next) playUiTap();
+  };
+
+  const handleVolumeChange = (pct: number) => {
+    const clamped = Math.max(0, Math.min(100, pct));
+    setSoundVol(clamped);
+    setSoundVolume(clamped / 100);
+    setMuted(clamped === 0);
   };
 
   const openDrawer = (tab: 'moves' | 'chat') => {
+    playUiTap();
     setActiveTab(tab);
     setDrawerOpen(true);
     if (tab === 'chat') {
@@ -1206,7 +1220,10 @@ export function GameWorkspace({
                   role="tab"
                   aria-selected={activeTab === 'moves'}
                   className={`tab-btn ${activeTab === 'moves' ? 'is-active' : ''}`}
-                  onClick={() => setActiveTab('moves')}
+                  onClick={() => {
+                    playUiTap();
+                    setActiveTab('moves');
+                  }}
                 >
                   Moves (Turn {g.turnCount})
                 </button>
@@ -1215,7 +1232,10 @@ export function GameWorkspace({
                   role="tab"
                   aria-selected={activeTab === 'chat'}
                   className={`tab-btn ${activeTab === 'chat' ? 'is-active' : ''}`}
-                  onClick={() => setActiveTab('chat')}
+                  onClick={() => {
+                    playUiTap();
+                    setActiveTab('chat');
+                  }}
                 >
                   <MessageSquare className="tab-icon" aria-hidden="true" />
                   <span>Chat</span>
@@ -1245,6 +1265,28 @@ export function GameWorkspace({
                   <X className="btn-icon" aria-hidden="true" />
                 </button>
               </div>
+            </div>
+
+            <div className="drawer-audio-row">
+              <label htmlFor="sound-volume-slider" className="drawer-audio-label">
+                {muted || soundVol === 0 ? (
+                  <VolumeX className="tab-icon" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="tab-icon" aria-hidden="true" />
+                )}
+                <span>Volume</span>
+              </label>
+              <input
+                id="sound-volume-slider"
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={muted ? 0 : soundVol}
+                className="drawer-audio-slider"
+                onChange={(e) => handleVolumeChange(Number(e.target.value))}
+              />
+              <span className="drawer-audio-pct tabular-num">{muted ? 0 : soundVol}%</span>
             </div>
 
             {activeTab === 'moves' ? (
