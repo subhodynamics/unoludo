@@ -355,15 +355,52 @@
 }
 
 @keyframes tokenLand {
-  0% { transform: scale(1.18, 0.84); }
-  45% { transform: scale(0.9, 1.12); }
-  100% { transform: scale(1, 1); }
+  0% { transform: rotate(var(--counter-rot, 0deg)) scale(1.18, 0.84); }
+  45% { transform: rotate(var(--counter-rot, 0deg)) scale(0.9, 1.12); }
+  100% { transform: rotate(var(--counter-rot, 0deg)) scale(1, 1); }
 }
 
 @keyframes tokenHitFlash {
-  0%, 100% { transform: scale(1); filter: brightness(1); }
-  30% { transform: scale(1.16); filter: brightness(1.3); }
-  65% { transform: scale(0.94); filter: brightness(1); }
+  0%, 100% { transform: rotate(var(--counter-rot, 0deg)) scale(1); filter: brightness(1); }
+  30% { transform: rotate(var(--counter-rot, 0deg)) scale(1.16); filter: brightness(1.3); }
+  65% { transform: rotate(var(--counter-rot, 0deg)) scale(0.94); filter: brightness(1); }
+}
+
+/* Subtle live thinking dots on active bot seat plaques and turn pills */
+.bot-thinking-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+
+.bot-thinking-dots span {
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  animation: botDotPulse 1.05s infinite ease-in-out;
+}
+
+.bot-thinking-dots span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.bot-thinking-dots span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes botDotPulse {
+  0%, 80%, 100% {
+    opacity: 0.28;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 0.95;
+    transform: scale(1.15);
+  }
 }
 
 /* Floating diegetic board combat/deploy/finish callouts */
@@ -474,7 +511,8 @@
 :root[data-reduce-motion='true'] .board-token.is-landing .token-body,
 :root[data-reduce-motion='true'] .board-token.is-hit .token-body,
 :root[data-reduce-motion='true'] .caught-callout-btn,
-:root[data-reduce-motion='true'] .board-pop-callout {
+:root[data-reduce-motion='true'] .board-pop-callout,
+:root[data-reduce-motion='true'] .bot-thinking-dots span {
   animation: none !important;
 }
 
@@ -490,7 +528,8 @@
   .board-stage.is-shake-heavy,
   .board-token.is-landing .token-body,
   .board-token.is-hit .token-body,
-  .board-pop-callout {
+  .board-pop-callout,
+  .bot-thinking-dots span {
     animation: none;
   }
 

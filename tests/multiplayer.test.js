@@ -265,3 +265,56 @@ test('Worker DO enforces 5s unoDeadlineTs timestamp window and UNO/CAUGHT withou
   assert.equal(timelyRes.ok, true);
   assert.equal(state.unoWindow, null);
 });
+
+test('Worker DO paces bot turns via alarms with distinct bot names', async () => {
+  const persistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fourfold-botpace-'));
+  const worker = await unstable_dev(path.join(__dirname, '..', 'src', 'index.js'), {
+    config: path.join(__dirname, '..', 'wrangler.toml'),
+    local: true,
+    persistTo: persistDir,
+    experimental: { disableExperimentalWarning: true },
+  });
+
+  const baseUrl = `http://${worker.address}:${worker.port}`;
+  let c1;
+  try {
+    c1 = await connectWorkerWs(baseUrl, 'BOTPACE', 'p-human', 'Human');
+    c1.send({ type: 'join', payload: { playerName: 'Human', playerId: 'p-human' } });
+    await c1.nextMessage((m) => m.type === 'joined');
+    await c1.nextMessage((m) => m.type === 'state_update');
+
+    // Move host to seat 1 and put a bot in seat 0 so the bot takes the very first turn
+    c1.send({ type: 'switch_seat', payload: { seatIndex: 1 } });
+    await c1.nextMessage((m) => m.type === 'state_update' && m.payload.mySeat === 1);
+
+    c1.send({ type: 'toggle_bot', payload: { seatIndex: 0 } });
+    const lobbyWithBot = await c1.nextMessage(
+      (m) => m.type === 'state_update' && m.payload.seats[0].isBot === true
+    );
+    assert.notEqual(lobbyWithBot.payload.seats[0].name, 'Red');
+    assert.notEqual(lobbyWithBot.payload.seats[0].name, 'Human');
+
+    c1.send({ type: 'start_game', payload: { autoFillBots: false } });
+    const initialState = await c1.nextMessage(
+      (m) => m.type === 'state_update' && m.payload.status === 'playing'
+    );
+    // Bot has NOT acted instantaneously in 0ms; turn 1 starts on seat 0
+    assert.equal(initialState.payload.game.currentPlayerIndex, 0);
+    assert.equal(initialState.payload.game.turnCount, 1);
+
+    // Wait for DO alarm to pace and execute the bot's move
+    const botMovedState = await c1.nextMessage(
+      (m) =>
+        m.type === 'state_update' &&
+        (m.payload.game.turnCount > 1 ||
+          m.payload.game.phase !== 'playing' ||
+          m.payload.game.currentPlayerIndex !== 0),
+      4000
+    );
+    assert.ok(botMovedState.payload.game);
+  } finally {
+    if (c1) c1.close();
+    await worker.stop();
+    fs.rmSync(persistDir, { recursive: true, force: true });
+  }
+});

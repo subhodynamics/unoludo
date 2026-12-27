@@ -17,6 +17,7 @@ interface LudoBoardProps {
   autoRotate: boolean;
   reduceMotion?: boolean;
   onTokenClick: (tokenId: string) => void;
+  onOpponentTokenMove?: () => void;
 }
 
 interface BoardCallout {
@@ -248,6 +249,7 @@ export const LudoBoard = memo(function LudoBoard({
   autoRotate,
   reduceMotion = false,
   onTokenClick,
+  onOpponentTokenMove,
 }: LudoBoardProps) {
   const [hoveredTokenId, setHoveredTokenId] = useState<string | null>(null);
   const [landingIds, setLandingIds] = useState<Set<string>>(new Set());
@@ -256,6 +258,9 @@ export const LudoBoard = memo(function LudoBoard({
   const prevTokenMapRef = useRef<Map<string, { progress: number; status: string; shields: number }>>(
     new Map()
   );
+  const landingTimerRef = useRef<number | null>(null);
+  const onOpponentTokenMoveRef = useRef(onOpponentTokenMove);
+  onOpponentTokenMoveRef.current = onOpponentTokenMove;
   const calloutSeqRef = useRef(1);
   const game = roomState.game;
 
@@ -422,8 +427,10 @@ export const LudoBoard = memo(function LudoBoard({
     if (!game) return;
     const prevMap = prevTokenMapRef.current;
     const nextLanded: string[] = [];
+    const nextStepLanded: string[] = [];
     const nextHit: string[] = [];
     const spawnedCallouts: BoardCallout[] = [];
+    let opponentMoved = false;
 
     for (const p of game.players) {
       for (const t of p.tokens) {
@@ -471,16 +478,33 @@ export const LudoBoard = memo(function LudoBoard({
               text: 'Out!',
               tone: 'deploy',
             });
+          } else if (prev.status === 'active' && t.status === 'active' && prev.progress !== t.progress) {
+            nextStepLanded.push(t.id);
+            if (p.id !== roomState.mySeat) {
+              opponentMoved = true;
+            }
           }
         }
         prevMap.set(t.id, { progress: t.progress, status: t.status, shields: t.shields });
       }
     }
 
+    if (opponentMoved && nextHit.length === 0 && nextLanded.length === 0) {
+      onOpponentTokenMoveRef.current?.();
+    }
+
     const timers: number[] = [];
     if (nextLanded.length > 0 && !reduceMotion) {
+      if (landingTimerRef.current !== null) window.clearTimeout(landingTimerRef.current);
       setLandingIds(new Set(nextLanded));
-      timers.push(window.setTimeout(() => setLandingIds(new Set()), 280));
+      landingTimerRef.current = window.setTimeout(() => setLandingIds(new Set()), 280);
+    } else if (nextStepLanded.length > 0 && !reduceMotion) {
+      if (landingTimerRef.current !== null) window.clearTimeout(landingTimerRef.current);
+      // Trigger squash-stretch right as the 240ms glide reaches the destination square
+      landingTimerRef.current = window.setTimeout(() => {
+        setLandingIds(new Set(nextStepLanded));
+        landingTimerRef.current = window.setTimeout(() => setLandingIds(new Set()), 240);
+      }, 170);
     }
     if (nextHit.length > 0 && !reduceMotion) {
       setHitIds(new Set(nextHit));

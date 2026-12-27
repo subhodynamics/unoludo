@@ -182,6 +182,8 @@ export function GameWorkspace({
   const prevDrawCountRef = useRef<number>(0);
   const prevHandClearRef = useRef<boolean>(false);
   const prevLastMoveSummaryRef = useRef<string>('');
+  const prevDiscardCountRef = useRef<number | null>(null);
+  const prevGamePhaseRef = useRef<string | null>(null);
 
   useModalFocus(drawerRef, drawerOpen);
 
@@ -413,6 +415,36 @@ export function GameWorkspace({
     prevLastMoveSummaryRef.current = summary;
   }, [g?.lastMove, triggerBoardShake]);
 
+  // Tactile audio cues for opponent / bot card snaps and draws
+  useEffect(() => {
+    if (!g) return;
+    if (prevDiscardCountRef.current !== null && g.discardCount > prevDiscardCountRef.current) {
+      const iAmChoosingStep =
+        g.currentPlayerIndex === roomState.mySeat &&
+        (g.phase === 'choose_color' || g.phase === 'choose_action');
+      const iJustPlayed = g.lastMove?.playerId === roomState.mySeat && !iAmChoosingStep;
+      const opponentPlayed =
+        g.currentPlayerIndex !== roomState.mySeat || (!iAmChoosingStep && !iJustPlayed);
+      if (opponentPlayed && !iJustPlayed && !iAmChoosingStep) {
+        playCardSnap();
+      }
+    }
+    prevDiscardCountRef.current = g.discardCount;
+
+    if (
+      prevGamePhaseRef.current === 'playing' &&
+      (g.phase === 'drawn_decision' || g.phase === 'drawn_unplayable') &&
+      g.currentPlayerIndex !== roomState.mySeat
+    ) {
+      playCardDraw();
+    }
+    prevGamePhaseRef.current = g.phase;
+  }, [g, g?.discardCount, g?.phase, g?.currentPlayerIndex, g?.lastMove?.playerId, roomState.mySeat]);
+
+  const handleOpponentTokenMove = useCallback(() => {
+    playPieceMove();
+  }, []);
+
   const playableSet = useMemo(() => new Set(g?.playableCardIds || []), [g?.playableCardIds]);
 
   if (!g) return null;
@@ -500,6 +532,27 @@ export function GameWorkspace({
       } else if (step === 'wild4_damage') {
         promptText = 'Tap a rival piece to remove 1 shield';
       }
+    }
+  } else if (g.phase === 'playing') {
+    if (pendingDrawCount > 0) {
+      promptText = `${currentPlayer.name} is eyeing the +${pendingDrawCount} stack…`;
+    } else if (currentPlayer.isBot) {
+      promptText = `${currentPlayer.name} is checking their hand…`;
+    }
+  } else if (g.phase === 'drawn_decision') {
+    promptText = `${currentPlayer.name} drew a card and is deciding…`;
+  } else if (g.phase === 'drawn_unplayable') {
+    promptText = `${currentPlayer.name} drew no match, passing…`;
+  } else if (g.phase === 'choose_color') {
+    promptText = `${currentPlayer.name} is picking a color…`;
+  } else if (g.phase === 'choose_action' && g.pendingPlay) {
+    const step = g.pendingPlay.step;
+    if (step === 'swap_select_own' || step === 'swap_select_opponent') {
+      promptText = `${currentPlayer.name} is lining up a swap…`;
+    } else if (step === 'wild4_damage') {
+      promptText = `${currentPlayer.name} is picking a target…`;
+    } else {
+      promptText = `${currentPlayer.name} is choosing a piece…`;
     }
   }
 
@@ -847,6 +900,13 @@ export function GameWorkspace({
                     <span className="seat-plaque-name">
                       {p.name}
                       <span className="hide-sm">{isMe ? ' (You)' : p.isBot ? ' · Bot' : ''}</span>
+                      {isCurrent && p.isBot && (
+                        <span className="bot-thinking-dots" aria-hidden="true">
+                          <span />
+                          <span />
+                          <span />
+                        </span>
+                      )}
                     </span>
                     <div className="seat-pips-row">
                       <span
@@ -961,6 +1021,7 @@ export function GameWorkspace({
               autoRotate={autoRotate}
               reduceMotion={reduceMotion}
               onTokenClick={handleBoardTokenClick}
+              onOpponentTokenMove={handleOpponentTokenMove}
             />
           </div>
         </div>
@@ -1064,6 +1125,13 @@ export function GameWorkspace({
                       <span className="other-turn-badge">
                         <span className={`color-dot color-dot--${currentPlayer.color}`} />
                         <span>{currentPlayer.name}</span>
+                        {currentPlayer.isBot && (
+                          <span className="bot-thinking-dots" aria-hidden="true">
+                            <span />
+                            <span />
+                            <span />
+                          </span>
+                        )}
                       </span>
                     )}
                     {!isActiveMyTurn && (
@@ -1286,6 +1354,13 @@ export function GameWorkspace({
                 <span className="other-turn-badge">
                   <span className={`color-dot color-dot--${currentPlayer.color}`} />
                   <span>{currentPlayer.name}&apos;s turn</span>
+                  {currentPlayer.isBot && (
+                    <span className="bot-thinking-dots" aria-hidden="true">
+                      <span />
+                      <span />
+                      <span />
+                    </span>
+                  )}
                 </span>
               )}
               {!isActiveMyTurn && (

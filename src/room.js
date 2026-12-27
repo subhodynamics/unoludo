@@ -4,11 +4,21 @@ import E from '../js/engine.js';
 import BotAI from '../lib/bot-ai.js';
 
 const CHAT_HISTORY_LIMIT = 40;
-const BOT_MAX_STEPS_PER_TICK = 24;
 const MAX_WS_MESSAGE_BYTES = 16 * 1024;
 const TURN_TIMEOUT_MS = 30 * 1000;
 const ROOM_IDLE_TTL_MS = 12 * 60 * 60 * 1000;
 const LOBBY_CONTROL_COOLDOWN_MS = 150;
+const BOT_GLOBAL_CHAT_COOLDOWN_MS = 10000;
+const BOT_SEAT_CHAT_COOLDOWN_MS = 24000;
+
+const BOT_CHAT_LINES = {
+  got_hit: ['Ouch!', 'Nooo my piece', 'Really?!', 'Alright, fair play'],
+  landed_hit: ['Gotcha!', 'Back to base!', 'Sorry not sorry', 'Boom!'],
+  stacked_draw: ['Pass it on!', 'Have fun with those', 'Oof, keep it moving'],
+  caught_uno: ['Caught you!', 'Forgot UNO!', 'Too slow!'],
+  was_caught: ['Oops...', 'Forgot to hit UNO!', 'Welp'],
+  won: ['GG!', 'What a game!', 'Good match everyone'],
+};
 
 function logRoom(level, event, details = {}) {
   const entry = JSON.stringify({
@@ -98,8 +108,15 @@ export class GameRoom extends DurableObject {
         return;
       }
       const candidates = [Number(this.room.lastActivity || nowMs) + ROOM_IDLE_TTL_MS];
-      if (this.room.botContinuePending && this.room.status === 'playing') {
-        candidates.push(nowMs + 50);
+      if (this.room.status === 'playing' && this._hasOnlineHuman()) {
+        if (typeof this.room.botNextActionAt === 'number' && this.room.botNextActionAt > 0) {
+          candidates.push(Math.max(nowMs + 15, this.room.botNextActionAt));
+        } else if (this.room.botContinuePending) {
+          candidates.push(nowMs + 50);
+        }
+        if (this.room.botUnoAction && typeof this.room.botUnoAction.executeAt === 'number') {
+          candidates.push(Math.max(nowMs + 15, this.room.botUnoAction.executeAt));
+        }
       }
       if (
         this.room.status === 'playing' &&
@@ -207,6 +224,10 @@ export class GameRoom extends DurableObject {
       turnDeadline: null,
       turnTimerKey: null,
       botContinuePending: false,
+      botNextActionAt: null,
+      botUnoAction: null,
+      lastBotChatAt: 0,
+      lastBotChatBySeat: {},
       game: null,
       lastActivity: nowMs,
     };
@@ -401,130 +422,362 @@ export class GameRoom extends DurableObject {
     }
   }
 
+  _assignBotToSeat(seat) {
+    if (!this.room || !seat) return;
+    const otherNames = this.room.seats
+      .filter((s) => s.seatIndex !== seat.seatIndex && s.occupied)
+      .map((s) => s.name);
+    const identity = BotAI.assignBotIdentity(otherNames, `${seat.defaultName} Bot`);
+    seat.occupied = true;
+    seat.isBot = true;
+    seat.online = true;
+    seat.name = identity.name;
+    seat.botArchetype = identity.archetype;
+  }
+
+  _clearBotFromSeat(seat) {
+    if (!seat) return;
+    seat.occupied = false;
+    seat.isBot = false;
+    seat.online = false;
+    seat.name = seat.defaultName;
+    seat.botArchetype = null;
+  }
+
+  _getSeatBotProfile(seatIdx) {
+    const seat = this.room?.seats?.[seatIdx];
+    return BotAI.resolveProfile({ archetype: seat?.botArchetype });
+  }
+
+  _maybeBotChat(seat, eventKind, nowMs, baseChanceMultiplier = 1) {
+    const room = this.room;
+    if (!room || !seat || !seat.isBot || !this._hasOnlineHuman()) return;
+    const lines = BOT_CHAT_LINES[eventKind];
+    if (!lines || lines.length === 0) return;
+
+    const lastGlobal = Number(room.lastBotChatAt || 0);
+    if (nowMs - lastGlobal < BOT_GLOBAL_CHAT_COOLDOWN_MS) return;
+    const lastBySeat = Number(room.lastBotChatBySeat?.[seat.seatIndex] || 0);
+    if (nowMs - lastBySeat < BOT_SEAT_CHAT_COOLDOWN_MS) return;
+
+    const profile = this._getSeatBotProfile(seat.seatIndex);
+    const chance = (profile.chatRate || 0.18) * baseChanceMultiplier;
+    if (Math.random() >= chance) return;
+
+    const text = lines[Math.floor(Math.random() * lines.length)];
+    const chatMsg = {
+      id: crypto.randomUUID(),
+      senderSeat: seat.seatIndex,
+      senderName: seat.name,
+      senderColor: seat.color,
+      text,
+      timestamp: nowMs,
+    };
+    room.lastBotChatAt = nowMs;
+    room.lastBotChatBySeat = room.lastBotChatBySeat || {};
+    room.lastBotChatBySeat[seat.seatIndex] = nowMs;
+    room.chatHistory = [...(room.chatHistory || []), chatMsg].slice(-CHAT_HISTORY_LIMIT);
+    this._broadcastRaw({
+      type: 'chat_message',
+      roomCode: room.code,
+      message: chatMsg,
+    });
+  }
+
+  _maybeReactToMoveSummary(actorSeatIdx, prevLastSummary, nowMs) {
+    const room = this.room;
+    const g = room?.game;
+    if (!room || !g || !g.lastMove) return;
+    const summary = g.lastMove.summary || '';
+    if (!summary || summary === prevLastSummary) return;
+
+    const actorSeat = room.seats[actorSeatIdx];
+    const hitOrSent = summary.includes('hit ') || summary.includes('sent ');
+    if (hitOrSent) {
+      if (actorSeat?.isBot) {
+        this._maybeBotChat(actorSeat, 'landed_hit', nowMs, 1.0);
+      } else {
+        // Check if a bot victim is in the room to react briefly
+        const victim = room.seats.find(
+          (s) => s.occupied && s.isBot && s.seatIndex !== actorSeatIdx && summary.includes(s.name)
+        );
+        if (victim) {
+          this._maybeBotChat(victim, 'got_hit', nowMs, 1.15);
+        }
+      }
+      return;
+    }
+
+    if (actorSeat?.isBot && (summary.includes('+4') || summary.includes('+2')) && (g.pendingDrawCount || 0) >= 4) {
+      this._maybeBotChat(actorSeat, 'stacked_draw', nowMs, 1.1);
+    }
+  }
+
   _stepAutomatedActor(g, seatIdx, nowMs) {
     const player = g.players[seatIdx];
     if (!player) return false;
+    const profile = this._getSeatBotProfile(seatIdx);
+    const prevSummary = g.lastMove?.summary || '';
 
     if (g.phase === 'hand_clear_bonus' && g.pendingHandClear) {
-      const pick = BotAI.chooseBotHandClearBonus(g, player.id);
+      const pick = BotAI.chooseBotHandClearBonus(g, player.id, profile);
       E.chooseHandClearBonus(g, pick.choice, pick.tokenId, nowMs);
+      this._maybeReactToMoveSummary(seatIdx, prevSummary, nowMs);
       return true;
     }
 
     if (g.phase === 'playing') {
-      if (player.hand.length === 2 && !g.unoCalledBy[player.id] && Math.random() < 0.5) {
-        E.callUno(g, player.id, nowMs);
+      const card = BotAI.chooseBotCard(g, player, profile);
+      if (card && player.hand.length === 2 && !g.unoCalledBy[player.id]) {
+        if (Math.random() < (profile.unoPreArmChance ?? 0.5)) {
+          E.callUno(g, player.id, nowMs);
+        }
       }
       if (g.pendingDrawCount > 0) {
-        const card = BotAI.chooseBotCard(g, player);
         if (card) E.selectCardToPlay(g, card.id, { skipHandoff: true, noSnapshot: true, nowMs });
         else E.resolvePendingDraw(g, { skipHandoff: true, nowMs });
       } else {
-        const card = BotAI.chooseBotCard(g, player);
         if (card) E.selectCardToPlay(g, card.id, { skipHandoff: true, noSnapshot: true, nowMs });
         else E.drawCardForTurn(g, true, nowMs);
       }
+      this._maybeReactToMoveSummary(seatIdx, prevSummary, nowMs);
       return true;
     }
 
     if (g.phase === 'drawn_decision') {
       if (g.drawnCardId) {
+        if (player.hand.length === 2 && !g.unoCalledBy[player.id] && Math.random() < (profile.unoPreArmChance ?? 0.5)) {
+          E.callUno(g, player.id, nowMs);
+        }
         E.selectCardToPlay(g, g.drawnCardId, { skipHandoff: true, noSnapshot: true, nowMs });
       } else {
         E.passAfterDraw(g, true, nowMs);
       }
+      this._maybeReactToMoveSummary(seatIdx, prevSummary, nowMs);
       return true;
     }
 
     if (g.phase === 'choose_color') {
-      const color = BotAI.pickBestWildColor(g, player);
+      const color = BotAI.pickBestWildColor(g, player, profile);
       E.chooseWildColor(g, color, { skipHandoff: true, nowMs });
+      this._maybeReactToMoveSummary(seatIdx, prevSummary, nowMs);
       return true;
     }
 
     if (g.phase === 'choose_action' && g.pendingPlay) {
       const step = g.pendingPlay.step;
       if (step === 'move_token' || step === 'wild_move_optional') {
-        const tok = BotAI.chooseBotMoveToken(g, player.id, g.pendingPlay.steps);
+        const tok = BotAI.chooseBotMoveToken(g, player.id, g.pendingPlay.steps, profile);
         if (tok) E.executeTokenAction(g, tok.id, { skipHandoff: true, nowMs });
         else if (step === 'wild_move_optional') E.skipWildMove(g, { skipHandoff: true, nowMs });
         else return false;
       } else if (step === 'swap_select_own') {
-        const pair = BotAI.chooseBotZeroSwap(g, player.id);
+        const pair = BotAI.chooseBotZeroSwap(g, player.id, profile);
         if (pair) E.executeTokenAction(g, pair.ownToken.id, { skipHandoff: true, nowMs });
         else return false;
       } else if (step === 'swap_select_opponent') {
-        const pair = BotAI.chooseBotZeroSwap(g, player.id);
+        const pair = BotAI.chooseBotZeroSwap(g, player.id, profile);
         if (pair) E.executeTokenAction(g, pair.oppToken.id, { skipHandoff: true, nowMs });
         else return false;
       } else if (step === 'wild4_damage') {
-        const target = BotAI.chooseBotWild4Target(g, player.id);
+        const target = BotAI.chooseBotWild4Target(g, player.id, profile);
         if (target) E.executeTokenAction(g, target.id, { skipHandoff: true, nowMs });
         else return false;
       } else {
         return false;
       }
+      this._maybeReactToMoveSummary(seatIdx, prevSummary, nowMs);
       return true;
     }
 
     return false;
   }
 
-  _runAutomatedTurns(nowMs) {
+  _scheduleBotUnoReactions(nowMs) {
     const room = this.room;
     const g = room?.game;
-    if (!room || !g || g.phase === 'gameover') {
-      if (room) room.botContinuePending = false;
+    if (!room || !g || g.phase === 'gameover' || !g.unoWindow) {
+      if (room) room.botUnoAction = null;
       return;
     }
 
-    room.botContinuePending = false;
-    let guard = 0;
-    while (g.phase !== 'gameover' && guard < BOT_MAX_STEPS_PER_TICK) {
-      guard += 1;
+    const targetId = g.unoWindow.playerId;
+    const expiresAt = g.unoWindow.unoDeadlineTs ?? g.unoWindow.expiresAt;
+    if (
+      room.botUnoAction &&
+      room.botUnoAction.targetId === targetId &&
+      room.botUnoAction.unoExpiresAt === expiresAt
+    ) {
+      return;
+    }
 
-      if (g.phase === 'drawn_unplayable') {
-        E.passAfterDraw(g, true, nowMs);
-        continue;
+    const targetSeat = room.seats[targetId];
+    if (!targetSeat || !targetSeat.occupied) {
+      room.botUnoAction = null;
+      return;
+    }
+
+    if (targetSeat.isBot) {
+      const profile = this._getSeatBotProfile(targetId);
+      if (Math.random() < (profile.unoRememberChance ?? 0.78)) {
+        const delay = BotAI.randomBetween(
+          profile.unoReactionMinMs ?? 1200,
+          profile.unoReactionMaxMs ?? 2700
+        );
+        room.botUnoAction = {
+          kind: 'call_uno',
+          botId: targetId,
+          targetId,
+          unoExpiresAt: expiresAt,
+          executeAt: nowMs + delay,
+        };
+        return;
       }
+      // Bot forgot UNO! Give human first crack, or another bot catches late
+      const otherBots = room.seats.filter((s) => s.occupied && s.isBot && s.seatIndex !== targetId);
+      if (otherBots.length > 0) {
+        const catcher = otherBots[Math.floor(Math.random() * otherBots.length)];
+        const catcherProfile = this._getSeatBotProfile(catcher.seatIndex);
+        if (Math.random() < (catcherProfile.catchChance ?? 0.65)) {
+          room.botUnoAction = {
+            kind: 'catch_uno',
+            botId: catcher.seatIndex,
+            targetId,
+            unoExpiresAt: expiresAt,
+            executeAt: nowMs + BotAI.randomBetween(2800, 4400),
+          };
+          return;
+        }
+      }
+      room.botUnoAction = null;
+      return;
+    }
 
-      if (g.phase === 'overload_shield' && g.pendingOverload) {
-        const ovSeat = room.seats[g.pendingOverload.playerId];
-        if (!ovSeat || !ovSeat.isBot) break;
+    // Human dropped to 1 card without pre-arming UNO: let a bot potentially catch after a fair reaction window
+    const botSeats = room.seats.filter((s) => s.occupied && s.isBot);
+    if (botSeats.length === 0) {
+      room.botUnoAction = null;
+      return;
+    }
+    const catcher = botSeats[Math.floor(Math.random() * botSeats.length)];
+    const profile = this._getSeatBotProfile(catcher.seatIndex);
+    if (Math.random() < (profile.catchChance ?? 0.65)) {
+      const delay = BotAI.randomBetween(
+        profile.catchDelayMinMs ?? 1800,
+        profile.catchDelayMaxMs ?? 3500
+      );
+      room.botUnoAction = {
+        kind: 'catch_uno',
+        botId: catcher.seatIndex,
+        targetId,
+        unoExpiresAt: expiresAt,
+        executeAt: nowMs + delay,
+      };
+    } else {
+      room.botUnoAction = null;
+    }
+  }
+
+  _stepSingleAutomatedAction(nowMs) {
+    const room = this.room;
+    const g = room?.game;
+    if (!room || !g || g.phase === 'gameover') return false;
+
+    let stepped = false;
+    if (g.phase === 'drawn_unplayable') {
+      E.passAfterDraw(g, true, nowMs);
+      stepped = true;
+    } else if (g.phase === 'overload_shield' && g.pendingOverload) {
+      const ovSeat = room.seats[g.pendingOverload.playerId];
+      if (ovSeat && ovSeat.isBot) {
         const tok = BotAI.chooseBotOverloadToken(g, ovSeat.seatIndex);
-        if (!tok) break;
-        E.resolveOverloadShield(g, ovSeat.seatIndex, tok.id, nowMs);
-        continue;
+        if (tok) {
+          E.resolveOverloadShield(g, ovSeat.seatIndex, tok.id, nowMs);
+          stepped = true;
+        }
       }
-
+    } else {
       const actingSeatIdx = g.currentPlayerIndex;
       const seat = room.seats[actingSeatIdx];
-      if (!seat || !seat.isBot) break;
-
-      if (!this._stepAutomatedActor(g, actingSeatIdx, nowMs)) {
-        break;
+      if (seat && seat.isBot) {
+        stepped = this._stepAutomatedActor(g, actingSeatIdx, nowMs);
       }
     }
 
     if (g.phase === 'gameover') {
       room.status = 'gameover';
+      room.botNextActionAt = null;
       room.botContinuePending = false;
+      room.botUnoAction = null;
       room.turnDeadline = null;
       room.turnTimerKey = null;
-    } else if (guard >= BOT_MAX_STEPS_PER_TICK) {
-      const actingSeatIdx =
-        g.phase === 'overload_shield' && g.pendingOverload
-          ? g.pendingOverload.playerId
-          : g.currentPlayerIndex;
-      const activeSeat = room.seats[actingSeatIdx];
-      if (g.phase === 'drawn_unplayable' || (activeSeat && activeSeat.isBot)) {
-        room.botContinuePending = true;
-        logRoom('warn', 'bot_tick_cap_continuation', {
-          roomCode: room.code,
-          phase: g.phase,
-          seatIndex: actingSeatIdx,
-        });
+      if (g.winnerId !== null) {
+        const winnerSeat = room.seats[g.winnerId];
+        if (winnerSeat?.isBot) {
+          this._maybeBotChat(winnerSeat, 'won', nowMs, 2.5);
+        }
       }
+    }
+
+    return stepped;
+  }
+
+  _runAutomatedTurns(nowMs) {
+    const room = this.room;
+    const g = room?.game;
+    if (!room || !g || g.phase === 'gameover') {
+      if (room) {
+        if (g?.phase === 'gameover') room.status = 'gameover';
+        room.botContinuePending = false;
+        room.botNextActionAt = null;
+        room.botUnoAction = null;
+      }
+      return;
+    }
+
+    this._scheduleBotUnoReactions(nowMs);
+
+    let delayMs = null;
+    if (g.phase === 'drawn_unplayable') {
+      delayMs = BotAI.randomBetween(550, 820);
+    } else if (g.phase === 'overload_shield' && g.pendingOverload) {
+      const ovSeat = room.seats[g.pendingOverload.playerId];
+      if (ovSeat && ovSeat.isBot) {
+        const profile = this._getSeatBotProfile(ovSeat.seatIndex);
+        delayMs = BotAI.randomBetween(profile.subStepMinMs ?? 450, profile.subStepMaxMs ?? 760);
+      }
+    } else {
+      const actingSeatIdx = g.currentPlayerIndex;
+      const seat = room.seats[actingSeatIdx];
+      if (seat && seat.isBot) {
+        const player = g.players[actingSeatIdx];
+        const profile = this._getSeatBotProfile(actingSeatIdx);
+        if (g.phase === 'playing') {
+          if (player && player.hand.length === 1) {
+            delayMs = BotAI.randomBetween(480, 760);
+          } else if ((g.pendingDrawCount || 0) > 0) {
+            delayMs = BotAI.randomBetween(850, 1300);
+          } else if (player && E.getPlayableCards(g, player.id).length <= 1) {
+            delayMs = BotAI.randomBetween(580, 960);
+          } else {
+            delayMs = BotAI.randomBetween(profile.thinkMinMs ?? 750, profile.thinkMaxMs ?? 1350);
+          }
+        } else if (g.phase === 'drawn_decision') {
+          delayMs = BotAI.randomBetween(620, 980);
+        } else if (g.phase === 'hand_clear_bonus') {
+          delayMs = BotAI.randomBetween(600, 920);
+        } else {
+          delayMs = BotAI.randomBetween(profile.subStepMinMs ?? 440, profile.subStepMaxMs ?? 760);
+        }
+      }
+    }
+
+    if (delayMs !== null) {
+      room.botNextActionAt = nowMs + delayMs;
+      room.botContinuePending = true;
+    } else {
+      room.botNextActionAt = null;
+      room.botContinuePending = false;
     }
 
     this._syncTurnTimer(nowMs);
@@ -565,6 +818,9 @@ export class GameRoom extends DurableObject {
   _initNewMatch(nowMs) {
     if (!this.room) return;
     this.room.status = 'playing';
+    this.room.botNextActionAt = null;
+    this.room.botContinuePending = false;
+    this.room.botUnoAction = null;
     this.room.game = E.createInitialState({
       gameMode: this.room.settings.gameMode,
       finishMode: this.room.settings.finishMode,
@@ -655,9 +911,42 @@ export class GameRoom extends DurableObject {
     }
 
     let changed = false;
-    if (this.room.botContinuePending && this.room.status === 'playing') {
+    if (
+      this._hasOnlineHuman() &&
+      this.room.status === 'playing' &&
+      this.room.game &&
+      this.room.game.phase !== 'gameover' &&
+      this.room.botUnoAction &&
+      nowMs >= this.room.botUnoAction.executeAt
+    ) {
+      const action = this.room.botUnoAction;
+      this.room.botUnoAction = null;
+      if (this.room.game.unoWindow) {
+        if (action.kind === 'call_uno') {
+          const r = E.callUno(this.room.game, action.botId, nowMs);
+          if (r.ok) changed = true;
+        } else if (action.kind === 'catch_uno') {
+          const r = E.catchUno(this.room.game, action.botId, action.targetId, nowMs);
+          if (r.ok) {
+            changed = true;
+            this._maybeBotChat(this.room.seats[action.botId], 'caught_uno', nowMs, 1.4);
+          }
+        }
+      }
+    }
+
+    if (
+      this._hasOnlineHuman() &&
+      this.room.status === 'playing' &&
+      this.room.game &&
+      this.room.game.phase !== 'gameover' &&
+      ((typeof this.room.botNextActionAt === 'number' && nowMs >= this.room.botNextActionAt) ||
+        (this.room.botContinuePending && typeof this.room.botNextActionAt !== 'number'))
+    ) {
+      if (this._stepSingleAutomatedAction(nowMs)) {
+        changed = true;
+      }
       this._runAutomatedTurns(nowMs);
-      changed = true;
     }
 
     if (
@@ -799,6 +1088,7 @@ export class GameRoom extends DurableObject {
         seat.occupied = true;
         seat.isBot = false;
         seat.online = true;
+        seat.botArchetype = null;
         seat.name = cleanName(pName, `Player ${seat.seatIndex + 1}`);
         seat.playerId = pId;
         seat.sessionToken = crypto.randomUUID().replace(/-/g, '');
@@ -845,6 +1135,9 @@ export class GameRoom extends DurableObject {
         seat.online = true;
         this.room.lastActivity = nowMs;
         this._setAttachmentSeat(ws, seat, this.room.code, seat.playerId);
+        if (this.room.status === 'playing' && this.room.botContinuePending) {
+          this._runAutomatedTurns(nowMs);
+        }
         this._persistRoom(nowMs);
         sendJson(ws, {
           type: 'joined',
@@ -996,6 +1289,7 @@ export class GameRoom extends DurableObject {
         seat.occupied = false;
         seat.isBot = false;
         seat.online = false;
+        seat.botArchetype = null;
         seat.name = seat.defaultName;
         seat.sessionToken = null;
         seat.playerId = null;
@@ -1003,6 +1297,7 @@ export class GameRoom extends DurableObject {
         target.occupied = true;
         target.isBot = false;
         target.online = true;
+        target.botArchetype = null;
         target.name = prevName;
         target.sessionToken = prevToken;
         target.playerId = prevPid;
@@ -1041,15 +1336,9 @@ export class GameRoom extends DurableObject {
           return;
         }
         if (target.isBot) {
-          target.occupied = false;
-          target.isBot = false;
-          target.online = false;
-          target.name = target.defaultName;
+          this._clearBotFromSeat(target);
         } else {
-          target.occupied = true;
-          target.isBot = true;
-          target.online = true;
-          target.name = `${target.defaultName} Bot`;
+          this._assignBotToSeat(target);
         }
         room.lastActivity = nowMs;
         this._persistRoom(nowMs);
@@ -1064,10 +1353,7 @@ export class GameRoom extends DurableObject {
         }
         for (const s of room.seats) {
           if (!s.occupied) {
-            s.occupied = true;
-            s.isBot = true;
-            s.online = true;
-            s.name = `${s.defaultName} Bot`;
+            this._assignBotToSeat(s);
           }
         }
         room.lastActivity = nowMs;
@@ -1104,10 +1390,7 @@ export class GameRoom extends DurableObject {
         if (payload.autoFillBots) {
           for (const s of room.seats) {
             if (!s.occupied) {
-              s.occupied = true;
-              s.isBot = true;
-              s.online = true;
-              s.name = `${s.defaultName} Bot`;
+              this._assignBotToSeat(s);
             }
           }
         }
@@ -1141,6 +1424,7 @@ export class GameRoom extends DurableObject {
 
       const g = room.game;
       room.lastActivity = nowMs;
+      const prevSummary = g.lastMove?.summary || '';
       let res = { ok: false, error: `Unsupported action: ${msgType}` };
 
       // Out-of-turn anytime actions
@@ -1150,17 +1434,24 @@ export class GameRoom extends DurableObject {
           sendError(ws, res.error || 'Cannot call UNO right now.');
           return;
         }
+        this._scheduleBotUnoReactions(nowMs);
         this._persistRoom(nowMs);
         this._broadcastState({ nowMs });
         return;
       }
 
       if (msgType === 'call_caught' || msgType === 'catch_uno') {
-        res = E.catchUno(g, seatIndex, Number(payload.targetId), nowMs);
+        const targetId = Number(payload.targetId);
+        res = E.catchUno(g, seatIndex, targetId, nowMs);
         if (!res.ok) {
           sendError(ws, res.error || 'Cannot catch that player right now.');
           return;
         }
+        const caughtSeat = room.seats[targetId];
+        if (caughtSeat?.isBot) {
+          this._maybeBotChat(caughtSeat, 'was_caught', nowMs, 1.4);
+        }
+        this._scheduleBotUnoReactions(nowMs);
         this._persistRoom(nowMs);
         this._broadcastState({ nowMs });
         return;
@@ -1241,6 +1532,7 @@ export class GameRoom extends DurableObject {
         return;
       }
 
+      this._maybeReactToMoveSummary(seatIndex, prevSummary, nowMs);
       this._runAutomatedTurns(nowMs);
       this._persistRoom(nowMs);
       this._broadcastState({ nowMs });
