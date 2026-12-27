@@ -12,3 +12,12 @@ new_sqlite_classes = ["GameRoom"]
 
 [observability]
 enabled = true
+
+[previews]
+
+[[previews.durable_objects.bindings]]
+name = "GAME_ROOM"
+class_name = "GameRoom"
+
+[previews.observability]
+enabled = true
