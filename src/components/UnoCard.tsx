@@ -45,10 +45,10 @@ function cardActionSubtag(card: Card, gameMode: GameMode): string | null {
     return null;
   }
   if (card.type === 'skip') return 'Skip';
-  if (card.type === 'reverse') return gameMode === 'simple' ? 'Reverse' : 'Rev · Back';
-  if (card.type === 'draw2') return '+2 Skip';
+  if (card.type === 'reverse') return gameMode === 'simple' ? 'Reverse' : 'Rev -';
+  if (card.type === 'draw2') return 'Draw 2';
   if (card.type === 'wild') return 'Color';
-  if (card.type === 'wild4') return gameMode === 'simple' ? '+4 Skip' : 'Hit -1';
+  if (card.type === 'wild4') return gameMode === 'simple' ? 'Draw 4' : 'Hit -1';
   return null;
 }
 
@@ -94,6 +94,12 @@ export const UnoCard = memo(function UnoCard({
 
   const corner = renderCornerContent(card);
   const subtag = cardActionSubtag(card, gameMode);
+  const isOptionalSubtag =
+    card.type === 'skip' ||
+    card.type === 'reverse' ||
+    card.type === 'wild' ||
+    card.type === 'draw2' ||
+    (card.type === 'wild4' && gameMode === 'simple');
   const handlePress = onSelect ? () => onSelect(card.id) : onClick;
 
   const centerContent =
@@ -131,10 +137,10 @@ export const UnoCard = memo(function UnoCard({
       </svg>
     ) : card.type === 'wild' ? (
       <svg className="uno-symbol-svg uno-wild-emblem" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 3a9 9 0 0 0-9 9h9V3z" fill="#d93226" />
-        <path d="M12 3v9h9a9 9 0 0 0-9-9z" fill="#1e62d8" />
-        <path d="M12 12v9a9 9 0 0 0 9-9h-9z" fill="#f0b21a" />
-        <path d="M3 12a9 9 0 0 0 9 9v-9H3z" fill="#158552" />
+        <path d="M12 3a9 9 0 0 0-9 9h9V3z" fill="var(--red)" />
+        <path d="M12 3v9h9a9 9 0 0 0-9-9z" fill="var(--blue)" />
+        <path d="M12 12v9a9 9 0 0 0 9-9h-9z" fill="var(--yellow-bright)" />
+        <path d="M3 12a9 9 0 0 0 9 9v-9H3z" fill="var(--green)" />
       </svg>
     ) : (
       <span>{card.label}</span>
@@ -146,8 +152,12 @@ export const UnoCard = memo(function UnoCard({
       <span className="uno-oval">
         <span className="uno-center">{centerContent}</span>
       </span>
-      <span className="uno-corner uno-corner--br">{corner}</span>
-      {subtag && <span className="uno-subtag">{subtag}</span>}
+      {!subtag && <span className="uno-corner uno-corner--br">{corner}</span>}
+      {subtag && (
+        <span className={`uno-subtag ${isOptionalSubtag ? 'uno-subtag--optional' : ''}`}>
+          {subtag}
+        </span>
+      )}
     </>
   );
 

@@ -72,26 +72,32 @@ test('3-life shield combat deducts shields and knocks back only at 0 shields', (
   state.players[1].tokens[0].shields = 2;
 
   const red5 = { id: 902, color: 'red', type: 'number', value: '5', num: 5, label: '5' };
-  state.players[0].hand = [red5];
+  const dummyHold = { id: 999, color: 'green', type: 'number', value: '9', num: 9, label: '9' };
+  state.players[0].hand = [red5, dummyHold];
 
   E.selectCardToPlay(state, red5.id, { skipHandoff: true });
   const moveRes = E.executeTokenAction(state, state.players[0].tokens[0].id, { skipHandoff: true });
   assert.equal(moveRes.ok, true);
   assert.equal(moveRes.combat, true);
+  assert.equal(moveRes.bonusTurn, true);
+  // Hitting a rival grants a bonus turn (same player plays again!)
+  assert.equal(state.currentPlayerIndex, 0);
+  assert.equal(state.phase, 'playing');
   // Blue had 2 shields -> now 1 shield and remains active on track 5
   assert.equal(state.players[1].tokens[0].shields, 1);
   assert.equal(state.players[1].tokens[0].status, 'active');
 
-  // Hit again with 1 shield left -> knocked back to Base with shields reset to 3
-  state.currentPlayerIndex = 0;
-  state.phase = 'playing';
+  // Hit again right away on bonus turn -> knocked back to Base with shields reset to 3 and another bonus turn
   state.activeColor = 'red';
   state.players[0].tokens[0].progress = 1;
   const red4 = { id: 903, color: 'red', type: 'number', value: '4', num: 4, label: '4' };
-  state.players[0].hand = [red4];
+  state.players[0].hand = [red4, dummyHold];
 
   E.selectCardToPlay(state, red4.id, { skipHandoff: true });
-  E.executeTokenAction(state, state.players[0].tokens[0].id, { skipHandoff: true });
+  const knockRes = E.executeTokenAction(state, state.players[0].tokens[0].id, { skipHandoff: true });
+  assert.equal(knockRes.combat, true);
+  assert.equal(knockRes.bonusTurn, true);
+  assert.equal(state.currentPlayerIndex, 0);
   assert.equal(state.players[1].tokens[0].status, 'base');
   assert.equal(state.players[1].tokens[0].progress, -1);
   assert.equal(state.players[1].tokens[0].shields, 3);
@@ -266,7 +272,7 @@ test('full 4-bot match simulation completes cleanly without deadlocks', () => {
 
   assert.equal(state.phase, 'gameover');
   assert.ok(state.winnerId >= 0 && state.winnerId <= 3);
-  assert.ok(state.turnCount < 600, `Game took ${state.turnCount} turns`);
+  assert.ok(state.turnCount < 900, `Game took ${state.turnCount} turns`);
 });
 
 test('2-player match skips empty seats cleanly and completes without deadlocks', () => {
@@ -382,12 +388,27 @@ test('Simple Mode deploys on own color or 0, does 1-hit capture, and keeps Rever
   E.selectCardToPlay(state, red4.id, { skipHandoff: true });
   assert.equal(state.players[0].tokens.filter((t) => t.status === 'active').length, 2);
 
-  // 1-hit capture knocks opponent back immediately
+  // 1-hit capture knocks opponent back immediately and grants bonus turn (like Ludo)
   state.players[0].tokens[0].progress = 1;
   state.players[1].tokens[0].status = 'active';
   state.players[1].tokens[0].progress = (1 + 4 - 13 + 52) % 52; // global track 5 -> Blue progress 44
-  E.executeTokenAction(state, state.players[0].tokens[0].id, { skipHandoff: true });
+  const dummyHoldA = { id: 997, color: 'blue', type: 'number', value: '2', num: 2, label: '2' };
+  state.players[0].hand.push(dummyHoldA);
+  const simpleHit = E.executeTokenAction(state, state.players[0].tokens[0].id, { skipHandoff: true });
+  assert.equal(simpleHit.combat, true);
+  assert.equal(simpleHit.bonusTurn, true);
   assert.equal(state.players[1].tokens[0].status, 'base');
+  assert.equal(state.currentPlayerIndex, 0);
+  assert.equal(state.phase, 'playing');
+
+  // Non-combat move passes turn to opponent normally
+  state.activeColor = 'red';
+  const red2 = { id: 962, color: 'red', type: 'number', value: '2', num: 2, label: '2' };
+  state.players[0].hand = [red2, dummyHoldA];
+  E.selectCardToPlay(state, red2.id, { skipHandoff: true });
+  const quietMove = E.executeTokenAction(state, state.players[0].tokens[0].id, { skipHandoff: true });
+  assert.equal(Boolean(quietMove.combat), false);
+  assert.equal(state.currentPlayerIndex, 1);
 
   // Reverse in 2-player Simple Mode acts as Skip without reversing movement
   state.currentPlayerIndex = 0;

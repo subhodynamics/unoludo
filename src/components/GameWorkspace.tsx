@@ -7,6 +7,7 @@ import {
   Moon,
   RefreshCw,
   ScrollText,
+  SlidersHorizontal,
   Sun,
   Volume2,
   VolumeX,
@@ -152,6 +153,10 @@ export function GameWorkspace({
 }: GameWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<'moves' | 'chat'>('moves');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [isMobileLayout, setIsMobileLayout] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 960px)').matches : false
+  );
   const [unreadChat, setUnreadChat] = useState(0);
   const [showAllLogs, setShowAllLogs] = useState(false);
   const [muted, setMuted] = useState(() => isSoundMuted());
@@ -161,6 +166,8 @@ export function GameWorkspace({
   const [pingAlert, setPingAlert] = useState<PingEvent | null>(null);
   const [pingCooldown, setPingCooldown] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
+  const menuWrapRef = useRef<HTMLDivElement>(null);
+  const handCardsRef = useRef<HTMLDivElement>(null);
   const shakeTimerRef = useRef<number | null>(null);
   const knownChatIdsRef = useRef<Set<string> | null>(null);
   const bubbleTimersRef = useRef<Map<string, number>>(new Map());
@@ -179,6 +186,15 @@ export function GameWorkspace({
   useModalFocus(drawerRef, drawerOpen);
 
   useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 960px)');
+    const sync = () => setIsMobileLayout(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
     if (!drawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -189,6 +205,27 @@ export function GameWorkspace({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [drawerOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
 
   const triggerBoardShake = useCallback(
     (kind: 'light' | 'heavy') => {
@@ -315,14 +352,14 @@ export function GameWorkspace({
     if (!onNotify) return;
     if (ev.kind === 'burn') {
       onNotify(
-        `${ev.playerName} overloaded — burned ${ev.count ?? 2} random cards.`,
+        `${ev.playerName} went over 8 cards and burned ${ev.count ?? 2} random cards.`,
         'error'
       );
     } else if (ev.kind === 'shield' && ev.playerId === roomState.mySeat) {
       onNotify(
         ev.knockedBack
-          ? 'Overload knocked your piece back to base!'
-          : 'Overload removed 1 shield from your piece.',
+          ? 'Too many cards! One of your pieces went back to base.'
+          : 'Too many cards! One of your pieces lost 1 shield.',
         'error'
       );
     }
@@ -336,7 +373,7 @@ export function GameWorkspace({
       playCaughtSound();
       triggerBoardShake('heavy');
       onNotify?.(
-        `CAUGHT! ${ev.catcherName} caught ${ev.targetName} (+${ev.drawnCount ?? 2} cards).`,
+        `${ev.catcherName} caught ${ev.targetName} without UNO! (+${ev.drawnCount ?? 2} cards)`,
         'error'
       );
     } else if (ev.kind === 'called') {
@@ -417,37 +454,38 @@ export function GameWorkspace({
 
   let promptText = `${currentPlayer.name} is playing…`;
   if (g.phase === 'gameover' && g.winnerId !== null) {
-    promptText = `${g.players[g.winnerId].name} wins!`;
+    promptText =
+      g.winnerId === roomState.mySeat ? 'You win!' : `${g.players[g.winnerId].name} wins!`;
   } else if (isMyOverload) {
-    promptText = `Overloaded (${g.pendingOverload?.handCount}/${OVERLOAD_LIMIT}) — tap an active piece to lose 1 shield`;
+    promptText = `Over 8 cards (${g.pendingOverload?.handCount}/${OVERLOAD_LIMIT}). Tap one of your pieces to lose 1 shield.`;
   } else if (g.phase === 'overload_shield' && g.pendingOverload) {
     const ovPlayer = g.players[g.pendingOverload.playerId];
-    promptText = `${ovPlayer?.name ?? 'Player'} is overloaded — picking a piece to lose 1 shield…`;
+    promptText = `${ovPlayer?.name ?? 'Player'} went over 8 cards and is picking a piece…`;
   } else if (isMyHandClearAdvance) {
-    promptText = 'Hand Clear Advance: deploy from base or tap a glowing piece (+5)';
+    promptText = 'Empty-hand reward: bring a piece out or tap a glowing piece (+5).';
   } else if (g.phase === 'hand_clear_bonus' && g.pendingHandClear) {
     const hcPlayer = g.players[g.pendingHandClear.playerId];
     promptText =
       g.pendingHandClear.playerId === roomState.mySeat
-        ? 'Hand cleared! Choose your bonus.'
-        : `${hcPlayer?.name ?? 'Player'} is choosing a Hand Clear bonus…`;
+        ? 'Empty hand! Pick your reward.'
+        : `${hcPlayer?.name ?? 'Player'} is picking an empty-hand reward…`;
   } else if (hasPendingDrawForMe) {
     const stackMsg =
       g.pendingDrawTier === 'wild4'
         ? 'stack Wild or Wild +4'
         : 'stack +2, Wild, or Wild +4';
-    promptText = `Facing +${pendingDrawCount} — Take +${pendingDrawCount} or ${stackMsg}`;
+    promptText = `Facing +${pendingDrawCount}. Take +${pendingDrawCount} or ${stackMsg}.`;
   } else if (isMyTurn) {
     if (mustDraw) {
-      promptText = 'No matching card — tap Draw Deck';
+      promptText = 'No match in hand. Tap the deck to draw.';
     } else if (g.phase === 'playing') {
       promptText = `Play ${matchRuleText}, or a Wild`;
     } else if (g.phase === 'drawn_decision') {
-      promptText = 'Drawn card matches! Tap it to play or pass';
+      promptText = 'That card fits! Play it now or pass.';
     } else if (g.phase === 'drawn_unplayable') {
-      promptText = 'No match — passing turn…';
+      promptText = 'No match. Passing turn…';
     } else if (g.phase === 'choose_color') {
-      promptText = 'Choose the next active color';
+      promptText = 'Pick the next active color';
     } else if (g.phase === 'choose_action' && g.pendingPlay) {
       const step = g.pendingPlay.step;
       if (step === 'move_token') {
@@ -458,9 +496,9 @@ export function GameWorkspace({
       } else if (step === 'swap_select_own') {
         promptText = 'Tap one of your outer-track pieces to swap';
       } else if (step === 'swap_select_opponent') {
-        promptText = 'Tap an opponent piece to swap places with';
+        promptText = 'Tap a rival piece to swap places with';
       } else if (step === 'wild4_damage') {
-        promptText = 'Tap an opponent piece to remove 1 shield';
+        promptText = 'Tap a rival piece to remove 1 shield';
       }
     }
   }
@@ -483,6 +521,24 @@ export function GameWorkspace({
   const myBaseRemaining = me ? me.tokens.filter((t) => t.status === 'base').length : 0;
   const showDirectionInTopBar = !isSimple || g.turnDirection === -1 || g.reverseMoveTurnsLeft > 0;
   const isActiveMyTurn = isMyTurn && g.phase !== 'gameover';
+  const isBonusHitTurn =
+    isActiveMyTurn &&
+    Boolean(
+      g.lastMove &&
+        g.lastMove.playerId === roomState.mySeat &&
+        g.lastMove.summary.includes('Play again!')
+    );
+
+  // Center first playable card in mobile scroll rail when turn activates
+  useEffect(() => {
+    if (!isActiveMyTurn || !isMobileLayout) return;
+    const container = handCardsRef.current;
+    if (!container || container.scrollWidth <= container.clientWidth + 4) return;
+    const firstPlayable = container.querySelector<HTMLElement>('[data-playable="true"]');
+    if (firstPlayable) {
+      firstPlayable.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [isActiveMyTurn, isMobileLayout, g.turnCount, g.drawnCardId]);
 
   const handleToggleSound = () => {
     const next = !muted;
@@ -599,11 +655,6 @@ export function GameWorkspace({
           )}
         </div>
 
-        <div className={`hud-prompt-pill ${isActiveMyTurn ? `is-my-turn hud-prompt--${me.color}` : ''}`}>
-          <span className={`color-dot color-dot--${currentPlayer.color}`} />
-          <span className="hud-prompt-text">{promptText}</span>
-        </div>
-
         <div className="top-hud-right">
           <button
             type="button"
@@ -616,7 +667,7 @@ export function GameWorkspace({
           </button>
           <button
             type="button"
-            className="btn btn--ghost btn--sm"
+            className="btn btn--ghost btn--sm hide-xs"
             title={muted ? 'Unmute game sounds' : 'Mute game sounds'}
             aria-label={muted ? 'Unmute game sounds' : 'Mute game sounds'}
             onClick={handleToggleSound}
@@ -630,60 +681,138 @@ export function GameWorkspace({
           <button
             type="button"
             className="btn btn--ghost btn--sm hud-chat-btn"
-            title="Open moves history log"
+            title="Open moves log & room chat"
+            aria-label="Open moves log & room chat"
             onClick={() => openDrawer('moves')}
           >
             <ScrollText className="btn-icon" aria-hidden="true" />
             <span className="hide-sm">Moves</span>
+            {unreadChat > 0 && <span className="hud-unread-dot" aria-hidden="true" />}
           </button>
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            title="Keep your color at the bottom-left"
-            onClick={onToggleRotate}
-          >
-            <RefreshCw className="btn-icon" aria-hidden="true" />
-            <span className="hide-md">{autoRotate ? 'My Corner' : 'Fixed'}</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            onClick={onToggleTheme}
-          >
-            {theme === 'dark' ? (
-              <Sun className="btn-icon" aria-hidden="true" />
-            ) : (
-              <Moon className="btn-icon" aria-hidden="true" />
+
+          <div className="hud-menu-wrap" ref={menuWrapRef}>
+            <button
+              type="button"
+              className={`btn btn--ghost btn--sm ${menuOpen ? 'is-menu-open' : ''}`}
+              title="Table menu & settings"
+              aria-label="Table menu & settings"
+              aria-expanded={menuOpen}
+              onClick={() => {
+                playUiTap();
+                setMenuOpen((v) => !v);
+              }}
+            >
+              <SlidersHorizontal className="btn-icon" aria-hidden="true" />
+              <span className="hide-md">Menu</span>
+            </button>
+
+            {menuOpen && (
+              <div className="hud-menu-popover" role="menu" aria-label="Table settings">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="hud-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenRules();
+                  }}
+                >
+                  <HelpCircle className="btn-icon" aria-hidden="true" />
+                  <span>How to Play</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="hud-menu-item"
+                  onClick={() => {
+                    onToggleRotate();
+                    setMenuOpen(false);
+                  }}
+                >
+                  <RefreshCw className="btn-icon" aria-hidden="true" />
+                  <span>Corner: {autoRotate ? 'Mine' : 'Fixed'}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="hud-menu-item"
+                  onClick={() => {
+                    onToggleTheme();
+                    setMenuOpen(false);
+                  }}
+                >
+                  {theme === 'dark' ? (
+                    <Sun className="btn-icon" aria-hidden="true" />
+                  ) : (
+                    <Moon className="btn-icon" aria-hidden="true" />
+                  )}
+                  <span>{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+                </button>
+                {onToggleReduceMotion && (
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={Boolean(reduceMotion)}
+                    className="hud-menu-item"
+                    onClick={() => {
+                      onToggleReduceMotion();
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <span className="hud-menu-badge">FX</span>
+                    <span>Effects: {reduceMotion ? 'Minimal' : 'Full'}</span>
+                  </button>
+                )}
+
+                <div className="hud-menu-volume">
+                  <label htmlFor="hud-sound-slider" className="hud-menu-vol-label">
+                    {muted || soundVol === 0 ? (
+                      <VolumeX className="tab-icon" aria-hidden="true" />
+                    ) : (
+                      <Volume2 className="tab-icon" aria-hidden="true" />
+                    )}
+                    <span>Vol</span>
+                  </label>
+                  <input
+                    id="hud-sound-slider"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={muted ? 0 : soundVol}
+                    className="drawer-audio-slider"
+                    onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                  />
+                  <span className="drawer-audio-pct tabular-num">{muted ? 0 : soundVol}%</span>
+                </div>
+
+                <div className="hud-menu-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="hud-menu-item hud-menu-item--danger"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onLeave();
+                  }}
+                >
+                  <LogOut className="btn-icon" aria-hidden="true" />
+                  <span>Leave Table</span>
+                </button>
+              </div>
             )}
-          </button>
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            title="How to Play"
-            aria-label="How to Play"
-            onClick={onOpenRules}
-          >
-            <HelpCircle className="btn-icon" aria-hidden="true" />
-            <span className="hide-md">Rules</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            title="Leave room"
-            aria-label="Leave room"
-            onClick={onLeave}
-          >
-            <LogOut className="btn-icon" aria-hidden="true" />
-          </button>
+          </div>
         </div>
       </header>
 
       {/* Main 3-Zone Tabletop Arena (No SaaS Sidebar) */}
       <main className="table-arena">
+        <h1 className="sr-only">Fourfold Game Table</h1>
         {/* Left Zone (Desktop) / Top Compact Row (Mobile): Player Seat Medallions */}
-        <section className="seats-zone" aria-label="Players around the table">
+        <section
+          className={`seats-zone seats-zone--count-${occupiedPlayers.length}`}
+          aria-label="Players around the table"
+        >
           {occupiedPlayers.map((p) => {
             const isCurrent = p.id === g.currentPlayerIndex && g.phase !== 'gameover';
             const isMe = p.id === roomState.mySeat;
@@ -717,7 +846,7 @@ export function GameWorkspace({
                   <div className="seat-identity">
                     <span className="seat-plaque-name">
                       {p.name}
-                      {isMe ? ' (You)' : p.isBot ? ' · Bot' : ''}
+                      <span className="hide-sm">{isMe ? ' (You)' : p.isBot ? ' · Bot' : ''}</span>
                     </span>
                     <div className="seat-pips-row">
                       <span
@@ -751,6 +880,28 @@ export function GameWorkspace({
                     <span className="seat-card-num tabular-num">{p.cardCount}</span>
                   </div>
 
+                  {isMobileLayout && (
+                    <div className="seat-plaque-flags">
+                      {!isMe && catchableSet.has(p.id) && (
+                        <button
+                          type="button"
+                          className="caught-btn"
+                          onClick={() => onCatchUno(p.id)}
+                        >
+                          CAUGHT!
+                        </button>
+                      )}
+                      {!isMe && g.unoCalledBy?.[p.id] && p.cardCount === 1 && (
+                        <span className="uno-safe-chip">UNO!</span>
+                      )}
+                      {p.cardCount > OVERLOAD_LIMIT && (
+                        <span className="overload-chip tabular-num">
+                          {p.cardCount}/{OVERLOAD_LIMIT}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {isCurrent && (
                     <TurnCountdown
                       deadline={roomState.turnDeadline}
@@ -761,37 +912,41 @@ export function GameWorkspace({
                   )}
                 </div>
 
-                {!isMe && catchableSet.has(p.id) && (
-                  <button
-                    type="button"
-                    className="caught-btn"
-                    onClick={() => onCatchUno(p.id)}
-                  >
-                    CAUGHT!
-                  </button>
-                )}
-
-                {!isMe && g.unoCalledBy?.[p.id] && p.cardCount === 1 && (
-                  <span className="uno-safe-chip">UNO!</span>
-                )}
-
-                {p.cardCount > OVERLOAD_LIMIT && (
-                  <span className="overload-chip tabular-num">
-                    Overloaded {p.cardCount}/{OVERLOAD_LIMIT}
-                  </span>
-                )}
-
-                {wasLastActor && g.lastMove && (
-                  <div className="seat-last-tag">
-                    <span className="seat-last-label">Last:</span>
-                    {g.lastMove.card ? (
-                      <span className={`last-card-chip last-card-chip--${g.lastMove.card.color}`}>
-                        {formatCardChip(g.lastMove.card)}
-                      </span>
-                    ) : (
-                      <span className="seat-last-text">{g.lastMove.summary}</span>
+                {!isMobileLayout && (
+                  <>
+                    {!isMe && catchableSet.has(p.id) && (
+                      <button
+                        type="button"
+                        className="caught-btn"
+                        onClick={() => onCatchUno(p.id)}
+                      >
+                        CAUGHT!
+                      </button>
                     )}
-                  </div>
+
+                    {!isMe && g.unoCalledBy?.[p.id] && p.cardCount === 1 && (
+                      <span className="uno-safe-chip">UNO!</span>
+                    )}
+
+                    {p.cardCount > OVERLOAD_LIMIT && (
+                      <span className="overload-chip tabular-num">
+                        Over 8 ({p.cardCount}/{OVERLOAD_LIMIT})
+                      </span>
+                    )}
+
+                    {wasLastActor && g.lastMove && (
+                      <div className="seat-last-tag">
+                        <span className="seat-last-label">Last:</span>
+                        {g.lastMove.card ? (
+                          <span className={`last-card-chip last-card-chip--${g.lastMove.card.color}`}>
+                            {formatCardChip(g.lastMove.card)}
+                          </span>
+                        ) : (
+                          <span className="seat-last-text">{g.lastMove.summary}</span>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             );
@@ -834,7 +989,9 @@ export function GameWorkspace({
                     <span className="deck-count-badge tabular-num">{g.deckCount}</span>
                   </div>
                 </div>
-                <span className="pile-caption">{mustDraw ? 'Tap to Draw!' : 'Deck'}</span>
+                <span className="pile-caption">
+                  {mustDraw ? 'Tap to Draw!' : 'Deck'}
+                </span>
                 {(g.burnCount || 0) > 0 && (
                   <span className="burn-pile-pill tabular-num" title="Burned cards reshuffle when Deck runs out">
                     Burned: {g.burnCount}
@@ -889,60 +1046,219 @@ export function GameWorkspace({
               </div>
             </div>
 
-            {isSimple ? (
-              <div className="table-deploy-guide">
-                <div className="combo-header">
-                  <span className="combo-title">
-                    <span className="hide-sm">Move a piece out</span>
-                    <span className="show-sm">Piece out</span>
-                  </span>
-                  <span className="combo-badge tabular-num">{myBaseRemaining} in base</span>
+            {isMobileLayout ? (
+              <div className="dealer-mobile-side">
+                <div className="dealer-mobile-top">
+                  <div className="hand-turn-status">
+                    {isActiveMyTurn ? (
+                      <span className={`your-turn-badge your-turn-badge--${me.color}`}>
+                        <span>{isBonusHitTurn ? 'Bonus Turn!' : 'Your Turn'}</span>
+                        <TurnCountdown
+                          deadline={roomState.turnDeadline}
+                          clockOffsetMs={clockOffsetMs}
+                          active={roomState.status === 'playing' && g.phase !== 'gameover'}
+                          className="your-turn-timer"
+                        />
+                      </span>
+                    ) : (
+                      <span className="other-turn-badge">
+                        <span className={`color-dot color-dot--${currentPlayer.color}`} />
+                        <span>{currentPlayer.name}</span>
+                      </span>
+                    )}
+                    {!isActiveMyTurn && (
+                      <TurnCountdown
+                        deadline={roomState.turnDeadline}
+                        clockOffsetMs={clockOffsetMs}
+                        active={roomState.status === 'playing' && g.phase !== 'gameover'}
+                        className="other-turn-timer"
+                      />
+                    )}
+                  </div>
+
+                  <div className="hand-comms-bar" aria-label="Quick room ping and chat">
+                    {onSendPing && (
+                      <button
+                        type="button"
+                        className={`comms-chip comms-chip--icon comms-chip--ping ${
+                          pingCooldown ? 'is-cooldown' : ''
+                        } ${
+                          pingAlert && pingAlert.senderSeat !== roomState.mySeat
+                            ? 'is-receiving'
+                            : ''
+                        }`}
+                        disabled={pingCooldown}
+                        onClick={handleSendPingClick}
+                        title={pingCooldown ? 'Ping sent!' : 'Ping players'}
+                        aria-label="Ping players in this room"
+                      >
+                        <BellRing className="comms-chip-icon" aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="comms-chip comms-chip--icon comms-chip--chat"
+                      onClick={() => openDrawer('chat')}
+                      title="Open room chat"
+                      aria-label={
+                        unreadChat > 0 ? `Open room chat (${unreadChat} unread)` : 'Open room chat'
+                      }
+                    >
+                      <MessageSquare className="comms-chip-icon" aria-hidden="true" />
+                      {unreadChat > 0 && (
+                        <span className="comms-chip-badge tabular-num">{unreadChat}</span>
+                      )}
+                    </button>
+                  </div>
                 </div>
-                <p className="own-combo-line">
-                  <span className="hide-sm">
-                    Play a <strong>{meColorName}</strong> card or <strong>0</strong> to bring a piece onto the board.
-                  </span>
-                  <span className="show-sm">
-                    <strong>{meColorName}</strong> or <strong>0</strong> brings a piece out
-                  </span>
-                </p>
+
+                <div className="dealer-mobile-actions">
+                  {isOverloadedMe && (
+                    <span className="overload-badge tabular-num">
+                      Over 8 ({g.myHand.length}/{OVERLOAD_LIMIT})
+                    </span>
+                  )}
+                  {catchableOpponents.map((opp) => (
+                    <button
+                      key={`catch-mob-${opp.id}`}
+                      type="button"
+                      className="caught-callout-btn"
+                      onClick={() => onCatchUno(opp.id)}
+                    >
+                      CAUGHT! {opp.name}
+                    </button>
+                  ))}
+                  {hasPendingDrawForMe && (
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--xs"
+                      onClick={onTakePendingDraw}
+                    >
+                      Take +{pendingDrawCount}
+                    </button>
+                  )}
+                  {isMyHandClearAdvance && g.pendingHandClear?.canDeploy && (
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--xs"
+                      onClick={onHandClearDeploy}
+                    >
+                      Deploy from Base
+                    </button>
+                  )}
+                  {isActiveMyTurn && mustDraw && (
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--xs"
+                      onClick={handleDrawClick}
+                    >
+                      Draw 1 Card
+                    </button>
+                  )}
+                  {isActiveMyTurn && g.phase === 'drawn_decision' && (
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--xs"
+                      onClick={onPassAfterDraw}
+                    >
+                      Pass Turn
+                    </button>
+                  )}
+                  {isActiveMyTurn &&
+                    g.phase === 'choose_action' &&
+                    g.pendingPlay?.step === 'wild_move_optional' && (
+                      <button
+                        type="button"
+                        className="btn btn--secondary btn--xs"
+                        onClick={onSkipWildMove}
+                      >
+                        Skip Move
+                      </button>
+                    )}
+                  {isActiveMyTurn && g.phase === 'choose_action' && g.pendingPlay?.canCancel && (
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--xs"
+                      onClick={onCancelPending}
+                    >
+                      Switch Card
+                    </button>
+                  )}
+
+                  {isSimple ? (
+                    <span
+                      className="deploy-pill-compact tabular-num"
+                      title={`Play a ${meColorName} card or 0 to deploy`}
+                    >
+                      {myBaseRemaining} in base
+                    </span>
+                  ) : (
+                    <div className="deploy-status-chip deploy-status-chip--hybrid">
+                      <div className="combo-header">
+                        <span className="combo-title">Streak</span>
+                        <span className="combo-badge tabular-num">
+                          {streakColorName} {streak.count}/3
+                        </span>
+                      </div>
+                      <div className="combo-pips">
+                        {[0, 1, 2].map((i) => (
+                          <span
+                            key={i}
+                            className={`combo-pip ${
+                              i < streak.count && streak.color ? `is-filled--${streak.color}` : ''
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
-              <div className="table-deploy-guide">
-                <div className="combo-header">
-                  <span className="combo-title">Color Streak</span>
-                  <span className="combo-badge tabular-num">
-                    {streakColorName} {streak.count}/3
-                  </span>
-                </div>
-                <div className="combo-pips">
-                  {[0, 1, 2].map((i) => (
-                    <span
-                      key={i}
-                      className={`combo-pip ${
-                        i < streak.count && streak.color ? `is-filled--${streak.color}` : ''
-                      }`}
-                    />
-                  ))}
-                </div>
-                {me && (
-                  <p className="own-combo-line">
-                    Your {meColorName} cards: {me.ownColorCombo}/3
-                  </p>
+              <>
+                {isSimple ? (
+                  <div className="deploy-status-chip" title={`Play a ${meColorName} card or 0 to deploy`}>
+                    <span className="combo-badge tabular-num">{myBaseRemaining} in base</span>
+                    <span className="deploy-chip-hint hide-sm">{meColorName} or 0 deploys</span>
+                  </div>
+                ) : (
+                  <div className="deploy-status-chip deploy-status-chip--hybrid">
+                    <div className="combo-header">
+                      <span className="combo-title">Streak</span>
+                      <span className="combo-badge tabular-num">
+                        {streakColorName} {streak.count}/3
+                      </span>
+                    </div>
+                    <div className="combo-pips">
+                      {[0, 1, 2].map((i) => (
+                        <span
+                          key={i}
+                          className={`combo-pip ${
+                            i < streak.count && streak.color ? `is-filled--${streak.color}` : ''
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    {me && (
+                      <p className="own-combo-line">
+                        Yours: {me.ownColorCombo}/3
+                      </p>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
 
-            {latestLog && (
-              <button
-                type="button"
-                className="latest-move-chip"
-                title="Open full moves log"
-                onClick={() => openDrawer('moves')}
-              >
-                <span className={`color-dot color-dot--${latestLog.color || 'wild'}`} />
-                <span className="latest-move-text">{latestLog.text}</span>
-              </button>
+                {latestLog && (
+                  <button
+                    type="button"
+                    className="latest-move-chip"
+                    title="Open full moves log"
+                    onClick={() => openDrawer('moves')}
+                  >
+                    <span className={`color-dot color-dot--${latestLog.color || 'wild'}`} />
+                    <span className="latest-move-text">{latestLog.text}</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
         </section>
@@ -953,139 +1269,142 @@ export function GameWorkspace({
         className={`hand-rail ${isActiveMyTurn ? `is-my-turn hand-rail--${me.color}` : ''}`}
         aria-label="Your private hand"
       >
-        <div className="hand-hud-pill">
-          <div className="hand-turn-status">
-            {isActiveMyTurn ? (
-              <span className={`your-turn-badge your-turn-badge--${me.color}`}>
-                <span>Your Turn</span>
+        {!isMobileLayout && (
+          <div className="hand-hud-pill">
+            <div className="hand-turn-status">
+              {isActiveMyTurn ? (
+                <span className={`your-turn-badge your-turn-badge--${me.color}`}>
+                  <span>{isBonusHitTurn ? 'Hit! Play Again' : 'Your Turn'}</span>
+                  <TurnCountdown
+                    deadline={roomState.turnDeadline}
+                    clockOffsetMs={clockOffsetMs}
+                    active={roomState.status === 'playing' && g.phase !== 'gameover'}
+                    className="your-turn-timer"
+                  />
+                </span>
+              ) : (
+                <span className="other-turn-badge">
+                  <span className={`color-dot color-dot--${currentPlayer.color}`} />
+                  <span>{currentPlayer.name}&apos;s turn</span>
+                </span>
+              )}
+              {!isActiveMyTurn && (
                 <TurnCountdown
                   deadline={roomState.turnDeadline}
                   clockOffsetMs={clockOffsetMs}
                   active={roomState.status === 'playing' && g.phase !== 'gameover'}
-                  className="your-turn-timer"
+                  className="other-turn-timer"
                 />
-              </span>
-            ) : (
-              <span className="other-turn-badge">
-                <span className={`color-dot color-dot--${currentPlayer.color}`} />
-                <span>{currentPlayer.name}&apos;s turn</span>
-              </span>
-            )}
-            {!isActiveMyTurn && (
-              <TurnCountdown
-                deadline={roomState.turnDeadline}
-                clockOffsetMs={clockOffsetMs}
-                active={roomState.status === 'playing' && g.phase !== 'gameover'}
-                className="other-turn-timer"
-              />
-            )}
-          </div>
+              )}
+            </div>
 
-          <div className="hand-dock-actions">
-            {isOverloadedMe && (
-              <span className="overload-badge tabular-num">
-                Overloaded: {g.myHand.length}/{OVERLOAD_LIMIT}
-              </span>
-            )}
-            {catchableOpponents.map((opp) => (
-              <button
-                key={`catch-hud-${opp.id}`}
-                type="button"
-                className="caught-callout-btn"
-                onClick={() => onCatchUno(opp.id)}
-              >
-                CAUGHT! {opp.name}
-              </button>
-            ))}
-            {hasPendingDrawForMe && (
-              <button
-                type="button"
-                className="btn btn--primary btn--xs"
-                onClick={onTakePendingDraw}
-              >
-                Take +{pendingDrawCount}
-              </button>
-            )}
-            {isMyHandClearAdvance && g.pendingHandClear?.canDeploy && (
-              <button
-                type="button"
-                className="btn btn--primary btn--xs"
-                onClick={onHandClearDeploy}
-              >
-                Deploy from Base
-              </button>
-            )}
-            {isActiveMyTurn && mustDraw && (
-              <button type="button" className="btn btn--primary btn--xs" onClick={handleDrawClick}>
-                Draw 1 Card
-              </button>
-            )}
-            {isActiveMyTurn && g.phase === 'drawn_decision' && (
-              <button
-                type="button"
-                className="btn btn--secondary btn--xs"
-                onClick={onPassAfterDraw}
-              >
-                Pass Turn
-              </button>
-            )}
-            {isActiveMyTurn &&
-              g.phase === 'choose_action' &&
-              g.pendingPlay?.step === 'wild_move_optional' && (
+            <div className="hand-dock-actions">
+              {isOverloadedMe && (
+                <span className="overload-badge tabular-num">
+                  Over 8 ({g.myHand.length}/{OVERLOAD_LIMIT})
+                </span>
+              )}
+              {catchableOpponents.map((opp) => (
+                <button
+                  key={`catch-hud-${opp.id}`}
+                  type="button"
+                  className="caught-callout-btn"
+                  onClick={() => onCatchUno(opp.id)}
+                >
+                  CAUGHT! {opp.name}
+                </button>
+              ))}
+              {hasPendingDrawForMe && (
+                <button
+                  type="button"
+                  className="btn btn--primary btn--xs"
+                  onClick={onTakePendingDraw}
+                >
+                  Take +{pendingDrawCount}
+                </button>
+              )}
+              {isMyHandClearAdvance && g.pendingHandClear?.canDeploy && (
+                <button
+                  type="button"
+                  className="btn btn--primary btn--xs"
+                  onClick={onHandClearDeploy}
+                >
+                  Deploy from Base
+                </button>
+              )}
+              {isActiveMyTurn && mustDraw && (
+                <button type="button" className="btn btn--primary btn--xs" onClick={handleDrawClick}>
+                  Draw 1 Card
+                </button>
+              )}
+              {isActiveMyTurn && g.phase === 'drawn_decision' && (
                 <button
                   type="button"
                   className="btn btn--secondary btn--xs"
-                  onClick={onSkipWildMove}
+                  onClick={onPassAfterDraw}
                 >
-                  Skip Move
+                  Pass Turn
                 </button>
               )}
-            {isActiveMyTurn && g.phase === 'choose_action' && g.pendingPlay?.canCancel && (
-              <button
-                type="button"
-                className="btn btn--ghost btn--xs"
-                onClick={onCancelPending}
-              >
-                Switch Card
-              </button>
-            )}
-            <span className="hand-hint hide-sm">{promptText}</span>
-          </div>
-
-          {/* Mobile/Tablet Container-Anchored Comms Controls (Never overlaps board/dealer mat) */}
-          <div className="hand-comms-bar" aria-label="Quick room ping and chat">
-            {onSendPing && (
-              <button
-                type="button"
-                className={`comms-chip comms-chip--ping ${pingCooldown ? 'is-cooldown' : ''} ${
-                  pingAlert && pingAlert.senderSeat !== roomState.mySeat ? 'is-receiving' : ''
-                }`}
-                disabled={pingCooldown}
-                onClick={handleSendPingClick}
-                title="Ping everyone in this room"
-                aria-label="Ping players in this room"
-              >
-                <BellRing className="comms-chip-icon" aria-hidden="true" />
-                <span>{pingCooldown ? 'Sent!' : 'Ping'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="comms-chip comms-chip--chat"
-              onClick={() => openDrawer('chat')}
-              title="Open room chat"
-              aria-label={unreadChat > 0 ? `Open room chat (${unreadChat} unread)` : 'Open room chat'}
-            >
-              <MessageSquare className="comms-chip-icon" aria-hidden="true" />
-              <span>Chat</span>
-              {unreadChat > 0 && (
-                <span className="comms-chip-badge tabular-num">{unreadChat}</span>
+              {isActiveMyTurn &&
+                g.phase === 'choose_action' &&
+                g.pendingPlay?.step === 'wild_move_optional' && (
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--xs"
+                    onClick={onSkipWildMove}
+                  >
+                    Skip Move
+                  </button>
+                )}
+              {isActiveMyTurn && g.phase === 'choose_action' && g.pendingPlay?.canCancel && (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--xs"
+                  onClick={onCancelPending}
+                >
+                  Switch Card
+                </button>
               )}
-            </button>
+              <span className="hand-hint hide-sm">{promptText}</span>
+            </div>
+
+            {/* Mobile/Tablet Container-Anchored Comms Controls (Never overlaps board/dealer mat) */}
+            <div className="hand-comms-bar" aria-label="Quick room ping and chat">
+              {onSendPing && (
+                <button
+                  type="button"
+                  className={`comms-chip comms-chip--ping ${pingCooldown ? 'is-cooldown' : ''} ${
+                    pingAlert && pingAlert.senderSeat !== roomState.mySeat ? 'is-receiving' : ''
+                  }`}
+                  disabled={pingCooldown}
+                  onClick={handleSendPingClick}
+                  title="Ping everyone in this room"
+                  aria-label="Ping players in this room"
+                >
+                  <BellRing className="comms-chip-icon" aria-hidden="true" />
+                  <span>{pingCooldown ? 'Sent!' : 'Ping'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="comms-chip comms-chip--chat"
+                onClick={() => openDrawer('chat')}
+                title="Open room chat"
+                aria-label={unreadChat > 0 ? `Open room chat (${unreadChat} unread)` : 'Open room chat'}
+              >
+                <MessageSquare className="comms-chip-icon" aria-hidden="true" />
+                <span>Chat</span>
+                {unreadChat > 0 && (
+                  <span className="comms-chip-badge tabular-num">{unreadChat}</span>
+                )}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         <div
+          ref={handCardsRef}
           className={`hand-cards ${!isMyTurn ? 'is-waiting-turn' : ''} ${
             g.myHand.length > 6 ? 'is-crowded' : ''
           }`}
@@ -1100,7 +1419,7 @@ export function GameWorkspace({
             const fanAngle = total > 1 ? Math.max(-10, Math.min(10, dist * 2.1)) : 0;
             const fanOffsetY = total > 2 ? Math.round(Math.abs(dist) * Math.abs(dist) * 0.9) : 0;
             return (
-              <div key={card.id} role="listitem">
+              <div key={card.id} role="listitem" data-playable={isPlayable ? 'true' : undefined}>
                 <UnoCard
                   card={card}
                   gameMode={g.gameMode}
@@ -1225,7 +1544,7 @@ export function GameWorkspace({
                     setActiveTab('moves');
                   }}
                 >
-                  Moves (Turn {g.turnCount})
+                  Moves · {g.turnCount}
                 </button>
                 <button
                   type="button"
@@ -1245,17 +1564,6 @@ export function GameWorkspace({
                 </button>
               </div>
               <div className="drawer-header-actions">
-                {onToggleReduceMotion && (
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--xs"
-                    aria-pressed={reduceMotion}
-                    onClick={onToggleReduceMotion}
-                    title="Toggle board animations and screen shake"
-                  >
-                    FX: {reduceMotion ? 'Min' : 'Full'}
-                  </button>
-                )}
                 <button
                   type="button"
                   className="btn btn--ghost btn--sm"
@@ -1265,28 +1573,6 @@ export function GameWorkspace({
                   <X className="btn-icon" aria-hidden="true" />
                 </button>
               </div>
-            </div>
-
-            <div className="drawer-audio-row">
-              <label htmlFor="sound-volume-slider" className="drawer-audio-label">
-                {muted || soundVol === 0 ? (
-                  <VolumeX className="tab-icon" aria-hidden="true" />
-                ) : (
-                  <Volume2 className="tab-icon" aria-hidden="true" />
-                )}
-                <span>Volume</span>
-              </label>
-              <input
-                id="sound-volume-slider"
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={muted ? 0 : soundVol}
-                className="drawer-audio-slider"
-                onChange={(e) => handleVolumeChange(Number(e.target.value))}
-              />
-              <span className="drawer-audio-pct tabular-num">{muted ? 0 : soundVol}%</span>
             </div>
 
             {activeTab === 'moves' ? (

@@ -23,6 +23,17 @@
   }
 }
 
+@keyframes modalSheetUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @keyframes toastSlideIn {
   from {
     opacity: 0;
@@ -68,15 +79,18 @@ html,
 }
 
 .toast-region {
+  top: calc(env(safe-area-inset-top) + 12px);
   max-width: calc(100vw - 24px);
   align-items: center;
 }
 
 .toast {
-  max-width: min(420px, 100%);
+  max-width: min(400px, 100%);
   text-align: center;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  font-size: 0.86rem;
+  border-radius: 10px;
+  border: 1px solid var(--brass-line);
+  padding: 9px 14px;
+  font-size: 0.84rem;
   font-weight: 700;
   line-height: 1.35;
   animation: toastSlideIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -95,16 +109,26 @@ html,
    ========================================================================== */
 
 .modal-backdrop {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   overscroll-behavior: contain;
   animation: modalFadeIn 150ms ease-out both;
 }
 
+@media (max-width: 768px), (pointer: coarse) {
+  .modal-backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--bg-scrim);
+  }
+}
+
 .modal-card {
   background: var(--bg-surface);
-  border: 1px solid var(--border-hairline);
-  border-radius: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
   box-shadow: var(--shadow-lg);
-  padding: 24px;
+  padding: 20px 22px;
   scrollbar-gutter: stable;
   animation: modalPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -138,8 +162,8 @@ html,
 }
 
 .modal-sub {
-  margin: 0 0 18px;
-  font-size: 0.9rem;
+  margin: 0 0 14px;
+  font-size: 0.88rem;
   line-height: 1.45;
   color: var(--ink-secondary);
 }
@@ -160,18 +184,17 @@ html,
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 108px;
-  padding: 16px 12px;
-  border-radius: 14px;
+  min-height: 98px;
+  padding: 14px 12px;
+  border-radius: 10px;
   border: 1.5px solid var(--border-hairline);
   background: var(--bg-subtle);
-  box-shadow: 0 2px 0 var(--border-hairline), var(--shadow-sm);
+  box-shadow: none;
   color: var(--ink-primary);
   transition:
     transform 140ms ease,
     background-color 140ms ease,
-    border-color 140ms ease,
-    box-shadow 140ms ease;
+    border-color 140ms ease;
 }
 
 .wild-choice-btn:hover {
@@ -301,11 +324,11 @@ html,
 }
 
 .rule-block {
-  border-top: none;
   border: none;
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  padding: 14px 16px;
+  border-top: 1px solid var(--border-hairline);
+  border-radius: 0;
+  background: transparent;
+  padding: 12px 2px 2px;
 }
 
 .rule-block h3 {
@@ -430,16 +453,19 @@ html,
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  border: 1px solid transparent;
+  padding: 10px 6px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-hairline);
   font-size: 0.88rem;
 }
 
 .standing-row.is-winner {
   background: var(--green-soft);
-  border-color: var(--green-col-border);
+  border-radius: 8px;
+  padding-inline: 10px;
+  border-bottom-color: transparent;
 }
 
 .standing-row .color-dot {
@@ -515,13 +541,36 @@ html,
 
 @media (max-width: 640px) {
   .modal-backdrop {
-    padding: 12px;
+    align-items: flex-end;
+    justify-content: stretch;
+    padding: 0;
   }
 
   .modal-card {
-    padding: 18px 16px;
-    border-radius: 18px;
-    max-height: 92dvh;
+    position: relative;
+    max-width: 100%;
+    width: 100%;
+    padding: 16px 16px calc(18px + env(safe-area-inset-bottom));
+    border-radius: 18px 18px 0 0;
+    border: none;
+    border-top: 1px solid var(--border-strong);
+    max-height: 78dvh;
+    animation: modalSheetUp 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .modal-card::before {
+    content: '';
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--border-strong);
+    margin: -4px auto 12px;
+  }
+
+  .modal-header {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .rules-grid {
@@ -530,18 +579,18 @@ html,
   }
 
   .wild-color-grid {
-    gap: 10px;
+    gap: 8px;
   }
 
   .wild-choice-btn {
-    padding: 14px 10px;
-    min-height: 96px;
+    padding: 12px 10px;
+    min-height: 82px;
   }
 
   .standing-row {
     flex-wrap: wrap;
     row-gap: 4px;
-    padding: 10px;
+    padding: 9px 4px;
   }
 
   .standing-counts {
@@ -560,6 +609,12 @@ html,
     width: 100%;
     min-height: 44px;
   }
+}
+
+:root[data-reduce-motion='true'] .modal-backdrop,
+:root[data-reduce-motion='true'] .modal-card,
+:root[data-reduce-motion='true'] .toast {
+  animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

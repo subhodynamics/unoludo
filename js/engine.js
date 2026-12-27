@@ -183,7 +183,7 @@
       // UNO / CAUGHT state
       unoCalledBy: {},       // { [playerId]: true }
       unoPenaltyApplied: {}, // { [playerId]: true } forfeits next Hand Clear bonus
-      unoWindow: null,       // { playerId, expiresAt }
+      unoWindow: null,       // { playerId, expiresAt, unoDeadlineTs }
       // Pending penalty/bonus prompts
       pendingOverload: null,
       pendingHandClear: null,
@@ -191,7 +191,7 @@
       lastUnoEvent: null,
       finishMode,
       turnCount: 1,
-      startedAt: Date.now(),
+      startedAt: typeof opts.nowMs === 'number' ? opts.nowMs : Date.now(),
       phase: skipHandoff ? 'playing' : 'handoff', // 'handoff' | 'playing' | 'choose_color' | 'choose_action' | 'drawn_decision' | 'gameover'
       pendingPlay: null, // Holds active card play awaiting color/token/target choice
       drawnCardId: null, // Highlighted card if player just drew 1 card
@@ -524,7 +524,7 @@
   }
 
   function getNextActivePlayerIndex(state, fromIndex, stepCount) {
-    const steps = stepCount || 1;
+    const steps = typeof stepCount === 'number' ? stepCount : 1;
     let idx = fromIndex;
     let remaining = steps;
     let guard = 0;
@@ -539,9 +539,9 @@
   }
 
   function advanceTurn(state, steps, skipHandoff) {
-    const count = steps || 1;
-    // Decrement reverse-movement round counter for each turn passed
-    if (state.reverseMoveTurnsLeft > 0) {
+    const count = typeof steps === 'number' ? steps : 1;
+    // Decrement reverse-movement round counter only when turn passes forward/around
+    if (count > 0 && state.reverseMoveTurnsLeft > 0) {
       state.reverseMoveTurnsLeft = Math.max(0, state.reverseMoveTurnsLeft - 1);
     }
 
@@ -587,7 +587,9 @@
       state.phase = 'playing';
       return { ok: true, nextStep: 'resume_playing' };
     }
-    advanceTurn(state, continuation.nextTurnSteps || 1, continuation.nextTurnSkipHandoff);
+    const steps =
+      typeof continuation.nextTurnSteps === 'number' ? continuation.nextTurnSteps : 1;
+    advanceTurn(state, steps, continuation.nextTurnSkipHandoff);
     return { ok: true, nextStep: 'turn_ended' };
   }
 
@@ -603,6 +605,7 @@
       return runContinuation(state, continuation);
     }
 
+    const now = typeof continuation.nowMs === 'number' ? continuation.nowMs : Date.now();
     const activeTokens = getActiveBoardTokens(player);
     if (activeTokens.length === 0) {
       const handCountBefore = player.hand.length;
@@ -622,7 +625,7 @@
         playerName: player.name,
         kind: 'burn',
         count: burned.length,
-        ts: Date.now(),
+        ts: now,
       };
       addLog(
         state,
@@ -642,7 +645,7 @@
         kind: 'shield',
         tokenId: tok.id,
         knockedBack: hit.knockedBack,
-        ts: Date.now(),
+        ts: now,
       };
       runContinuation(state, continuation);
       return { ok: true, overloaded: true, kind: 'shield', autoSelected: true, tokenId: tok.id };
@@ -652,7 +655,7 @@
       playerId: player.id,
       handCount: player.hand.length,
       nextAction: continuation.nextAction,
-      nextTurnSteps: continuation.nextTurnSteps || 1,
+      nextTurnSteps: typeof continuation.nextTurnSteps === 'number' ? continuation.nextTurnSteps : 1,
       nextTurnSkipHandoff: Boolean(continuation.nextTurnSkipHandoff),
     };
     state.phase = 'overload_shield';
@@ -664,7 +667,7 @@
     return { ok: true, overloaded: true, kind: 'choose_shield', nextStep: 'overload_shield' };
   }
 
-  function resolveOverloadShield(state, playerId, tokenId) {
+  function resolveOverloadShield(state, playerId, tokenId, nowMs) {
     if (state.phase !== 'overload_shield' || !state.pendingOverload) {
       return { ok: false, error: 'No overload penalty pending' };
     }
@@ -678,6 +681,7 @@
       return { ok: false, error: 'Select one of your active pieces on the board' };
     }
 
+    const now = typeof nowMs === 'number' ? nowMs : Date.now();
     const handCount = state.pendingOverload.handCount;
     const hit = applyDamageToToken(state, 'Overload', `(${handCount}/${C.OVERLOAD_LIMIT} cards)`, targetToken);
     state.lastOverloadEvent = {
@@ -686,7 +690,7 @@
       kind: 'shield',
       tokenId: targetToken.id,
       knockedBack: hit.knockedBack,
-      ts: Date.now(),
+      ts: now,
     };
     const cont = {
       nextAction: state.pendingOverload.nextAction,
@@ -708,7 +712,8 @@
   function finishPlayerTurn(state, player, nextTurnSteps, skipHandoff, opts) {
     const options = opts || {};
     const cardPlayed = options.cardPlayed !== false;
-    const steps = nextTurnSteps || 1;
+    const steps = typeof nextTurnSteps === 'number' ? nextTurnSteps : 1;
+    const now = typeof options.nowMs === 'number' ? options.nowMs : Date.now();
 
     // 1. Always evaluate Win condition before Hand Clear or UNO/CAUGHT
     if (checkWinner(state, player)) {
@@ -723,9 +728,11 @@
       }
       if (player.hand.length === 1) {
         if (!state.unoCalledBy[player.id]) {
+          const deadline = now + C.UNO_WINDOW_MS;
           state.unoWindow = {
             playerId: player.id,
-            expiresAt: Date.now() + C.UNO_WINDOW_MS,
+            expiresAt: deadline,
+            unoDeadlineTs: deadline,
           };
         } else {
           state.unoWindow = null;
@@ -759,6 +766,7 @@
           nextAction: 'advance_turn',
           nextTurnSteps: steps,
           nextTurnSkipHandoff: Boolean(skipHandoff),
+          nowMs: now,
         });
       }
 
@@ -778,10 +786,11 @@
       nextAction: 'advance_turn',
       nextTurnSteps: steps,
       nextTurnSkipHandoff: Boolean(skipHandoff),
+      nowMs: now,
     });
   }
 
-  function refillAndFinishHandClear(state, player, pending) {
+  function refillAndFinishHandClear(state, player, pending, nowMs) {
     const refill = drawCardsFromDeck(state, C.INITIAL_HAND_SIZE);
     player.hand.push(...refill);
     delete state.unoCalledBy[player.id];
@@ -790,12 +799,13 @@
     state.pendingHandClear = null;
     return checkAndApplyOverload(state, player, {
       nextAction: 'advance_turn',
-      nextTurnSteps: pending.nextTurnSteps || 1,
+      nextTurnSteps: typeof pending.nextTurnSteps === 'number' ? pending.nextTurnSteps : 1,
       nextTurnSkipHandoff: Boolean(pending.nextTurnSkipHandoff),
+      nowMs: typeof nowMs === 'number' ? nowMs : Date.now(),
     });
   }
 
-  function chooseHandClearBonus(state, choice, tokenId) {
+  function chooseHandClearBonus(state, choice, tokenId, nowMs) {
     if (state.phase !== 'hand_clear_bonus' || !state.pendingHandClear) {
       return { ok: false, error: 'No Hand Clear bonus pending' };
     }
@@ -815,10 +825,10 @@
           player.color,
           `${player.name} cleared their hand and brought a piece out onto start!`
         );
-        return refillAndFinishHandClear(state, player, pending);
+        return refillAndFinishHandClear(state, player, pending, nowMs);
       }
       // Graceful fallback if all 4 pieces are already out: advance a piece +5
-      return chooseHandClearBonus(state, 'advance', tokenId);
+      return chooseHandClearBonus(state, 'advance', tokenId, nowMs);
     }
 
     if (choice === 'kill_leads' || choice === 'strike') {
@@ -855,7 +865,7 @@
           `${player.name} cleared their hand (all opponents' lead pieces were safe).`
         );
       }
-      return refillAndFinishHandClear(state, player, pending);
+      return refillAndFinishHandClear(state, player, pending, nowMs);
     }
 
     if (choice === 'advance') {
@@ -867,7 +877,7 @@
         baseToken.progress = 0;
         baseToken.shields = maxShields;
         addLog(state, player.color, `${player.name} picked Hand Clear Advance and brought a piece out!`);
-        return refillAndFinishHandClear(state, player, pending);
+        return refillAndFinishHandClear(state, player, pending, nowMs);
       }
 
       // Sub-choice explicitly provided: move active token +5
@@ -897,6 +907,12 @@
                 );
                 if (victim) {
                   applyDamageToToken(state, player.name, 'Hand Clear +5', victim);
+                  pending.nextTurnSteps = 0;
+                  addLog(
+                    state,
+                    player.color,
+                    `${player.name} gets a bonus turn for hitting ${opp.name}!`
+                  );
                   break;
                 }
               }
@@ -904,19 +920,19 @@
           }
           addLog(state, player.color, `${player.name} used Hand Clear Advance (+5 spaces).`);
         }
-        return refillAndFinishHandClear(state, player, pending);
+        return refillAndFinishHandClear(state, player, pending, nowMs);
       }
 
       // Auto-resolve if only 1 option exists, else open choose_advance step
       if (hcOpts.canDeploy && hcOpts.movableTokenIds.length === 0) {
-        return chooseHandClearBonus(state, 'advance', 'deploy');
+        return chooseHandClearBonus(state, 'advance', 'deploy', nowMs);
       }
       if (!hcOpts.canDeploy && hcOpts.movableTokenIds.length === 1) {
-        return chooseHandClearBonus(state, 'advance', hcOpts.movableTokenIds[0]);
+        return chooseHandClearBonus(state, 'advance', hcOpts.movableTokenIds[0], nowMs);
       }
       if (!hcOpts.canDeploy && hcOpts.movableTokenIds.length === 0) {
         addLog(state, player.color, `${player.name} cleared their hand (no valid advance moves).`);
-        return refillAndFinishHandClear(state, player, pending);
+        return refillAndFinishHandClear(state, player, pending, nowMs);
       }
       pending.step = 'choose_advance';
       return { ok: true, nextStep: 'choose_advance' };
@@ -924,14 +940,14 @@
 
     if (choice === 'shield_strike') {
       if (hcOpts.hasShieldTargets && !hcOpts.hasStrikeTargets) {
-        return chooseHandClearBonus(state, 'shield');
+        return chooseHandClearBonus(state, 'shield', undefined, nowMs);
       }
       if (!hcOpts.hasShieldTargets && hcOpts.hasStrikeTargets) {
-        return chooseHandClearBonus(state, 'strike');
+        return chooseHandClearBonus(state, 'strike', undefined, nowMs);
       }
       if (!hcOpts.hasShieldTargets && !hcOpts.hasStrikeTargets) {
         addLog(state, player.color, `${player.name} picked Shield / Strike (no targets available).`);
-        return refillAndFinishHandClear(state, player, pending);
+        return refillAndFinishHandClear(state, player, pending, nowMs);
       }
       pending.step = 'choose_shield_strike';
       return { ok: true, nextStep: 'choose_shield_strike' };
@@ -951,7 +967,7 @@
         player.color,
         `${player.name} used Hand Clear Shield and restored +1 shield to ${restored} piece${restored === 1 ? '' : 's'}.`
       );
-      return refillAndFinishHandClear(state, player, pending);
+      return refillAndFinishHandClear(state, player, pending, nowMs);
     }
 
     return { ok: false, error: 'Invalid Hand Clear bonus choice' };
@@ -983,7 +999,10 @@
       `${player.name} drew ${drawn.length} card${drawn.length === 1 ? '' : 's'} from the draw stack and lost a turn.`
     );
 
-    return finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: false });
+    return finishPlayerTurn(state, player, 1, opts.skipHandoff, {
+      cardPlayed: false,
+      nowMs: opts.nowMs,
+    });
   }
 
   /**
@@ -997,11 +1016,15 @@
       return { ok: false, error: 'You can only call UNO with 1 or 2 cards left' };
     }
     const now = nowMs !== undefined ? nowMs : Date.now();
+    const deadline = state.unoWindow
+      ? (state.unoWindow.unoDeadlineTs ?? state.unoWindow.expiresAt)
+      : null;
     if (
       player.hand.length === 1 &&
       state.unoWindow &&
       state.unoWindow.playerId === playerId &&
-      now > state.unoWindow.expiresAt
+      typeof deadline === 'number' &&
+      now > deadline
     ) {
       return { ok: false, error: 'The 5-second UNO window has passed' };
     }
@@ -1030,7 +1053,7 @@
    * Trigger CAUGHT! against an opponent sitting at 1 card who hasn't called UNO.
    * First arrival wins; target immediately draws 2 penalty cards and forfeits next Hand Clear bonus.
    */
-  function catchUno(state, catcherId, targetId) {
+  function catchUno(state, catcherId, targetId, nowMs) {
     if (state.phase === 'gameover') return { ok: false, error: 'Game is over' };
     if (catcherId === targetId) return { ok: false, error: 'Cannot catch yourself' };
     const catcher = state.players[catcherId];
@@ -1047,6 +1070,7 @@
       return { ok: false, error: `${target.name} cannot be caught right now` };
     }
 
+    const now = typeof nowMs === 'number' ? nowMs : Date.now();
     const drawn = drawCardsFromDeck(state, C.UNO_CAUGHT_PENALTY_CARDS);
     target.hand.push(...drawn);
     state.unoPenaltyApplied[targetId] = true;
@@ -1060,7 +1084,7 @@
       targetId,
       targetName: target.name,
       drawnCount: drawn.length,
-      ts: Date.now(),
+      ts: now,
     };
     addLog(
       state,
@@ -1080,7 +1104,7 @@
   /**
    * Forced draw when current player has no playable cards.
    */
-  function drawCardForTurn(state, skipHandoff) {
+  function drawCardForTurn(state, skipHandoff, nowMs) {
     if (state.phase !== 'playing') return { ok: false, error: 'Not in playing phase' };
     if (state.pendingDrawCount > 0) {
       return { ok: false, error: 'Take the pending draw stack, stack another draw card, or challenge' };
@@ -1095,7 +1119,7 @@
     if (drawn.length === 0) {
       setLastMove(state, player, null, 'passed (deck empty)');
       addLog(state, player.color, `${player.name} couldn't play and the deck is empty, passing turn.`);
-      finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: false });
+      finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: false, nowMs });
       return { ok: true, drawnCard: null, playable: false };
     }
 
@@ -1118,13 +1142,13 @@
     return { ok: true, drawnCard: card, playable: false };
   }
 
-  function passAfterDraw(state, skipHandoff) {
+  function passAfterDraw(state, skipHandoff, nowMs) {
     if (state.phase !== 'drawn_decision' && state.phase !== 'drawn_unplayable') {
       return { ok: false, error: 'Cannot pass now' };
     }
     const player = getCurrentPlayer(state);
     setLastMove(state, player, null, 'drew a card and passed');
-    finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: false });
+    finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: false, nowMs });
     return { ok: true };
   }
 
@@ -1215,11 +1239,12 @@
       card,
       deployedToken,
       opts.skipHandoff,
-      prePlaySnapshot
+      prePlaySnapshot,
+      opts.nowMs
     );
   }
 
-  function resolveCardActionAfterColor(state, player, card, deployedToken, skipHandoff, snapshot) {
+  function resolveCardActionAfterColor(state, player, card, deployedToken, skipHandoff, snapshot, nowMs) {
     if (card.type === 'number') {
       if (card.num === 0) {
         if (state.gameMode === 'simple') {
@@ -1230,13 +1255,13 @@
             baseToken.shields = 1;
             setLastMove(state, player, card, 'brought a piece out');
             addLog(state, player.color, `${player.name} played ${formatCardName(card)} and brought a piece out!`);
-            return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true });
+            return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true, nowMs });
           }
           const movable = getMovableTokens(state, player.id, 1);
           if (movable.length === 0) {
             setLastMove(state, player, card, `played ${formatCardName(card)}`);
             addLog(state, player.color, `${player.name} played ${formatCardName(card)}.`);
-            return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true });
+            return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true, nowMs });
           }
           state.pendingPlay = {
             card,
@@ -1259,7 +1284,7 @@
             player.color,
             `${player.name} played ${formatCardName(card)} (no valid outer-track swap targets).`
           );
-          return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true });
+          return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true, nowMs });
         }
         state.pendingPlay = {
           card,
@@ -1283,7 +1308,7 @@
           player.color,
           `${player.name} played ${formatCardName(card)} (no eligible token can move ${card.num}).`
         );
-        return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true });
+        return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true, nowMs });
       }
 
       state.pendingPlay = {
@@ -1308,7 +1333,7 @@
         player.color,
         `${player.name} played ${formatCardName(card)}. ${skippedPlayer.name} loses a turn.`
       );
-      return finishPlayerTurn(state, player, 2, skipHandoff, { cardPlayed: true });
+      return finishPlayerTurn(state, player, 2, skipHandoff, { cardPlayed: true, nowMs });
     }
 
     if (card.type === 'reverse') {
@@ -1322,14 +1347,14 @@
             player.color,
             `${player.name} played ${formatCardName(card)} (skips in 2-player).`
           );
-          return finishPlayerTurn(state, player, 2, skipHandoff, { cardPlayed: true });
+          return finishPlayerTurn(state, player, 2, skipHandoff, { cardPlayed: true, nowMs });
         } else {
           addLog(
             state,
             player.color,
             `${player.name} played ${formatCardName(card)} and flipped turn order.`
           );
-          return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true });
+          return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true, nowMs });
         }
       }
 
@@ -1350,7 +1375,7 @@
           `${player.name} played ${formatCardName(card)}. Turn order flipped and pieces move backward for 1 round.`
         );
       }
-      return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true });
+      return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true, nowMs });
     }
 
     if (card.type === 'draw2') {
@@ -1375,7 +1400,7 @@
           ? `${player.name} stacked ${formatCardName(card)}! ${targetPlayer.name} now faces +${state.pendingDrawCount}.`
           : `${player.name} played ${formatCardName(card)}. ${targetPlayer.name} must take +${state.pendingDrawCount} or stack.`
       );
-      return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true });
+      return finishPlayerTurn(state, player, 1, skipHandoff, { cardPlayed: true, nowMs });
     }
 
     return { ok: false, error: 'Unknown card type' };
@@ -1416,14 +1441,20 @@
           chosenColor,
           `${player.name} stacked Wild and switched color to ${cName}! ${targetPlayer.name} still faces +${state.pendingDrawCount}.`
         );
-        return finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: true });
+        return finishPlayerTurn(state, player, 1, opts.skipHandoff, {
+          cardPlayed: true,
+          nowMs: opts.nowMs,
+        });
       }
 
       const movable = getMovableTokens(state, player.id, 1);
       if (movable.length === 0) {
         setLastMove(state, player, card, `played Wild (picked ${cName})`);
         addLog(state, chosenColor, `${player.name} played Wild and picked ${cName}.`);
-        return finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: true });
+        return finishPlayerTurn(state, player, 1, opts.skipHandoff, {
+          cardPlayed: true,
+          nowMs: opts.nowMs,
+        });
       }
       state.pendingPlay.step = 'wild_move_optional';
       state.pendingPlay.steps = 1;
@@ -1456,7 +1487,10 @@
             ? `${player.name} stacked Wild +4 (${cName})! ${targetPlayer.name} faces +${state.pendingDrawCount}.`
             : `${player.name} played Wild +4 (${cName}). ${targetPlayer.name} must take +${state.pendingDrawCount} or stack.`
         );
-        return finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: true });
+        return finishPlayerTurn(state, player, 1, opts.skipHandoff, {
+          cardPlayed: true,
+          nowMs: opts.nowMs,
+        });
       }
 
       const damageTargets = getValidWild4DamageTargets(state, player.id);
@@ -1476,7 +1510,10 @@
             ? `${player.name} stacked Wild +4 (${cName})! ${targetPlayer.name} faces +${state.pendingDrawCount}.`
             : `${player.name} played Wild +4 (${cName}). ${targetPlayer.name} must take +${state.pendingDrawCount} or stack.`
         );
-        return finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: true });
+        return finishPlayerTurn(state, player, 1, opts.skipHandoff, {
+          cardPlayed: true,
+          nowMs: opts.nowMs,
+        });
       }
 
       state.pendingPlay.step = 'wild4_damage';
@@ -1555,7 +1592,10 @@
         clickedToken.status = 'finished';
         setLastMove(state, player, pending.card, `got a piece home with ${cardDesc}`);
         addLog(state, player.color, `${player.name} played ${cardDesc} and got a piece home!`);
-        return finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: true });
+        return finishPlayerTurn(state, player, 1, opts.skipHandoff, {
+          cardPlayed: true,
+          nowMs: opts.nowMs,
+        });
       }
 
       const bounceNote = calc.bounced ? ' (bounced back)' : '';
@@ -1576,7 +1616,7 @@
             }
           }
           if (opponentTokensHere.length > 0) {
-            // Deduct 1 shield from first opponent token on that square; attacker shares square visually offset
+            // Deduct 1 shield from first opponent token on that square; attacker plays again (Ludo rule)
             const hitRes = applyDamageToToken(state, player.name, cardDesc, opponentTokensHere[0]);
             const victimName = state.players[opponentTokensHere[0].playerId].name;
             setLastMove(
@@ -1584,11 +1624,19 @@
               player,
               pending.card,
               hitRes.knockedBack
-                ? `sent ${victimName}'s piece to base (${cardDesc})`
-                : `hit ${victimName}'s piece (${cardDesc})`
+                ? `sent ${victimName}'s piece to base (${cardDesc}) — Play again!`
+                : `hit ${victimName}'s piece (${cardDesc}) — Play again!`
             );
-            const endRes = finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: true });
-            return { ...endRes, combat: true };
+            addLog(
+              state,
+              player.color,
+              `${player.name} gets a bonus turn for hitting ${victimName}!`
+            );
+            const endRes = finishPlayerTurn(state, player, 0, opts.skipHandoff, {
+              cardPlayed: true,
+              nowMs: opts.nowMs,
+            });
+            return { ...endRes, combat: true, bonusTurn: true };
           }
         }
       }
@@ -1599,7 +1647,10 @@
         player.color,
         `${player.name} played ${cardDesc} and moved ${pending.steps}${dirNote}${bounceNote}.`
       );
-      return finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: true });
+      return finishPlayerTurn(state, player, 1, opts.skipHandoff, {
+        cardPlayed: true,
+        nowMs: opts.nowMs,
+      });
     }
 
     // 2. Card 0 Swap - Step 1: pick own outer-track token
@@ -1648,7 +1699,10 @@
         player.color,
         `${player.name} played ${formatCardName(pending.card)} and swapped places with ${oppPlayer.name}!`
       );
-      return finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: true });
+      return finishPlayerTurn(state, player, 1, opts.skipHandoff, {
+        cardPlayed: true,
+        nowMs: opts.nowMs,
+      });
     }
 
     // 4. Wild Draw Four - pick opponent token to deal 1 shield damage
@@ -1680,7 +1734,10 @@
       }
 
       setLastMove(state, player, pending.card, `played Wild +4 (${cName}) & hit ${victimPlayer.name}`);
-      return finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: true });
+      return finishPlayerTurn(state, player, 1, opts.skipHandoff, {
+        cardPlayed: true,
+        nowMs: opts.nowMs,
+      });
     }
 
     return { ok: false, error: 'Unhandled action step' };
@@ -1699,7 +1756,10 @@
     const cName = capitalize(state.pendingPlay.chosenColor);
     setLastMove(state, player, state.pendingPlay.card, `played Wild (picked ${cName})`);
     addLog(state, state.pendingPlay.chosenColor, `${player.name} played Wild and picked ${cName}.`);
-    return finishPlayerTurn(state, player, 1, opts.skipHandoff, { cardPlayed: true });
+    return finishPlayerTurn(state, player, 1, opts.skipHandoff, {
+      cardPlayed: true,
+      nowMs: opts.nowMs,
+    });
   }
 
   /**
