@@ -433,13 +433,15 @@ export const LudoBoard = memo(function LudoBoard({
           const leftPct = ((coords.col + 0.5) / 15) * 100;
           const topPct = ((coords.row + 0.5) / 15) * 100;
 
+          const isBonusHit = Boolean(game.lastMove?.summary?.includes('Play again!'));
+
           if (prev.status === 'active' && t.status === 'base') {
             nextHit.push(t.id);
             spawnedCallouts.push({
               id: calloutSeqRef.current++,
               leftPct,
               topPct,
-              text: 'Back to base!',
+              text: isBonusHit ? 'Hit! Play again' : 'Back to base!',
               tone: 'hit',
             });
           } else if (t.shields < prev.shields) {
@@ -448,7 +450,7 @@ export const LudoBoard = memo(function LudoBoard({
               id: calloutSeqRef.current++,
               leftPct,
               topPct,
-              text: '-1 shield',
+              text: isBonusHit ? '-1 · Play again!' : '-1 shield',
               tone: 'hit',
             });
           } else if (prev.status !== 'finished' && t.status === 'finished') {

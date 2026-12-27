@@ -52,48 +52,51 @@ export function RulesModal({
           </div>
         </div>
         <p className="modal-sub">
-          Guide all 4 of your pieces into the center home triangle first to win.
+          Get all 4 of your pieces into the center home triangle first.
         </p>
         <div className="rules-grid">
           <section className="rule-block rule-block--red">
             <h3>
               <span className="rule-pip rule-pip--red" aria-hidden="true" />
-              Turn Flow &amp; Stacking
+              Turns &amp; stacking
             </h3>
             <ul>
-              <li>Start with 5 cards, 1 piece on the board, and 3 in base.</li>
-              <li>Match the top discard by color, number, or symbol—or play Wild / Wild +4 anytime.</li>
-              <li>Stack draws: +2 accepts +2 (+2), Wild (+0), or Wild +4 (+4). Wild +4 accepts Wild (+0) or Wild +4 (+4).</li>
+              <li>You start with 5 cards, 1 piece on the board, and 3 in base.</li>
+              <li>Match the top discard by color, number, or symbol. Wild and Wild +4 work anytime.</li>
+              <li>Hitting a rival&apos;s piece gives you a bonus turn — play again right away!</li>
+              <li>If you cannot play, draw 1 card. Play it right away if it fits, or pass.</li>
+              <li>On +2, stack another +2, Wild (+0), or Wild +4 (+4). On Wild +4, only Wild or Wild +4 can pass it on.</li>
             </ul>
           </section>
           <section className="rule-block rule-block--blue">
             <h3>
               <span className="rule-pip rule-pip--blue" aria-hidden="true" />
-              Overload &amp; Hand Clear
+              Hand limits &amp; empty hands
             </h3>
             <ul>
-              <li>Overload (&gt;8 cards): end with 9+ cards and lose 1 shield on an active piece, or burn 2 cards if none are out.</li>
-              <li>Empty hand (0 cards): win immediately if 4 pieces are home; otherwise kill all opponents&apos; lead outer-track pieces or bring 1 piece out, then draw 5 cards.</li>
+              <li>End a turn with 9 or more cards and lose 1 shield on a board piece, or burn 2 random cards if all pieces sit in base.</li>
+              <li>Burned cards go out of play until the draw deck empties and reshuffles.</li>
+              <li>Win right away if all 4 pieces reach home on your last card. Otherwise knock rivals&apos; lead pieces back to base or bring 1 out (+5 if all 4 are out), then draw 5.</li>
             </ul>
           </section>
           <section className="rule-block rule-block--green">
             <h3>
               <span className="rule-pip rule-pip--green" aria-hidden="true" />
-              UNO! &amp; CAUGHT!
+              UNO &amp; CAUGHT
             </h3>
             <ul>
-              <li>Pre-arm UNO in the top bar at 2 cards, or tap it within 5 seconds of dropping to 1 card.</li>
-              <li>Any opponent can tap CAUGHT! before the next play—forcing +2 penalty cards and skipping your next Hand Clear bonus.</li>
+              <li>Tap UNO in the top bar when you hold 2 cards, or within 5 seconds of playing down to 1.</li>
+              <li>If you miss it before the next card lands, rivals can hit CAUGHT! You draw 2 penalty cards and lose your next empty-hand reward.</li>
             </ul>
           </section>
           <section className="rule-block rule-block--yellow">
             <h3>
               <span className="rule-pip rule-pip--yellow" aria-hidden="true" />
-              Simple vs. Classic Hybrid
+              Two ways to play
             </h3>
             <ul>
-              <li>Simple (Default): Play your color or 0 to deploy; landing on rivals sends them home; star squares and home lanes are safe.</li>
-              <li>Classic Hybrid: Build a 3-card color streak to deploy; pieces carry 3 shields; 0 swaps on the outer track; Reverse reverses movement for 1 round.</li>
+              <li>Simple mode: play your color or 0 to bring a piece out. One hit knocks rivals to base. Stars and home lanes are safe.</li>
+              <li>Classic Hybrid: play 3 matching colors in a row (or 3 of your own color) to deploy. Pieces carry 3 shields, 0 swaps board pieces, and Reverse moves backward for 1 round.</li>
             </ul>
           </section>
         </div>
@@ -146,9 +149,11 @@ export function GameOverModal({
           <div className={`gameover-crest gameover-crest--${winner.color}`} aria-hidden="true">
             <span className="gameover-crest-cap" />
           </div>
-          <h2 id="gameover-title">{winner.name} wins!</h2>
+          <h2 id="gameover-title">
+            {winner.id === roomState.mySeat ? 'You win!' : `${winner.name} wins!`}
+          </h2>
           <p className="modal-sub tabular-num">
-            Finished in {g.turnCount} {g.turnCount === 1 ? 'turn' : 'turns'} ({mins} min)
+            {g.turnCount} {g.turnCount === 1 ? 'turn' : 'turns'} · {mins} min
           </p>
         </div>
 
@@ -229,12 +234,12 @@ export function LeaderboardModal({ open, entries, myName, onClose }: Leaderboard
           </button>
         </div>
         <p className="modal-sub">
-          Session standings across finished games on this table.
+          Scores from games finished on this table.
         </p>
 
         {entries.length === 0 ? (
           <div className="leaderboard-empty">
-            No finished games yet. Win a match to claim #1!
+            No finished games yet. Finish a match to get on the board.
           </div>
         ) : (
           <div className="leaderboard-list">
@@ -259,10 +264,12 @@ export function LeaderboardModal({ open, entries, myName, onClose }: Leaderboard
                     {isMe ? ' (You)' : ''}
                   </span>
                   <span className="leaderboard-stats tabular-num">
-                    <strong>{entry.wins}W</strong>
-                    <span>{entry.games}G</span>
-                    <span>{winPct}%</span>
-                    {entry.catches > 0 && <span>{entry.catches} caught</span>}
+                    <strong title="Wins">{entry.wins}W</strong>
+                    <span title="Games played">{entry.games}G</span>
+                    <span title="Win rate">{winPct}%</span>
+                    {entry.catches > 0 && (
+                      <span title="UNO catches">{entry.catches} caught</span>
+                    )}
                   </span>
                 </div>
               );

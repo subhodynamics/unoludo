@@ -152,7 +152,7 @@ export interface GameSnapshot {
   unoCalledBy?: Record<number, boolean>;
   unoPenaltyApplied?: Record<number, boolean>;
   catchablePlayerIds?: number[];
-  unoWindow?: { playerId: number; expiresAt: number } | null;
+  unoWindow?: { playerId: number; expiresAt: number; unoDeadlineTs?: number } | null;
   pendingOverload?: PendingOverload | null;
   pendingHandClear?: PendingHandClear | null;
   lastOverloadEvent?: OverloadEvent | null;
@@ -179,7 +179,7 @@ export interface GameSnapshot {
 }
 
 export interface RoomState {
-  type: 'state';
+  type: 'state' | 'state_update';
   roomCode: string;
   hostSeat: number;
   mySeat: number;

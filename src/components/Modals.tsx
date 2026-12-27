@@ -23,21 +23,29 @@ export function WildColorModal({ roomState, onChooseColor, onCancel }: WildModal
 
   const me = g.players[roomState.mySeat];
   const hasBase = me.tokens.some((t) => t.status === 'base');
+  const isWild4 = g.pendingPlay.card.type === 'wild4';
+  const currentStack = g.pendingDrawCount || 0;
+  const totalAfterCard = currentStack + (isWild4 ? 4 : 0);
+
+  let subtitle = 'Pick the color everyone has to match next.';
+  if (currentStack > 0) {
+    subtitle = `Pick the next color and pass +${totalAfterCard} along.`;
+  } else if (isWild4) {
+    subtitle = 'Pick the next color. Next player draws 4 unless they stack.';
+  }
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="wild-modal-title">
       <div ref={cardRef} tabIndex={-1} className="modal-card modal-card--sm">
         <div className="modal-header">
-          <h2 id="wild-modal-title">Pick the next color</h2>
+          <h2 id="wild-modal-title">Pick a color</h2>
           {g.pendingPlay.canCancel && (
             <button type="button" className="btn btn--ghost btn--sm" onClick={onCancel}>
               Cancel
             </button>
           )}
         </div>
-        <p className="modal-sub">
-          Choose which color everyone has to match next.
-        </p>
+        <p className="modal-sub">{subtitle}</p>
         <div className="wild-color-grid">
           {COLORS.map((color) => {
             const cName = color.charAt(0).toUpperCase() + color.slice(1);
@@ -63,7 +71,7 @@ export function WildColorModal({ roomState, onChooseColor, onCancel }: WildModal
               >
                 <span className="wild-choice-swatch" aria-hidden="true" />
                 <span className="wild-choice-label">{cName}</span>
-                {deploys && <span className="wild-deploy-tag">Brings a piece out!</span>}
+                {deploys && <span className="wild-deploy-tag">Brings 1 out</span>}
               </button>
             );
           })}
@@ -107,10 +115,10 @@ export function HandClearModal({ roomState, onChoose }: HandClearModalProps) {
     >
       <div ref={cardRef} tabIndex={-1} className="modal-card modal-card--sm">
         <div className="modal-header">
-          <h2 id="hand-clear-title">Hand Cleared!</h2>
+          <h2 id="hand-clear-title">Empty hand!</h2>
         </div>
         <p className="modal-sub">
-          You finished all your cards! Pick 1 reward before drawing 5 fresh cards.
+          Pick one reward before you draw 5 new cards.
         </p>
 
         <div className="hand-clear-grid">
@@ -120,11 +128,11 @@ export function HandClearModal({ roomState, onChoose }: HandClearModalProps) {
             disabled={!hc.hasStrikeTargets && (hc.canDeploy || hc.movableTokenIds.length > 0)}
             onClick={() => onChoose('kill_leads')}
           >
-            <span className="hand-clear-btn-title">Kill Opponents&apos; Lead Pieces</span>
+            <span className="hand-clear-btn-title">Knock rivals&apos; lead pieces</span>
             <span className="hand-clear-btn-sub">
               {hc.hasStrikeTargets
-                ? 'Send every opponent\u2019s lead non-safe piece straight back to base'
-                : 'All opponent pieces are in safe zones or base'}
+                ? 'Send each rival\u2019s furthest piece back to base. Safe stars and home lanes stay untouched.'
+                : 'Every rival piece is safe on a star, home lane, or base.'}
             </span>
           </button>
 
@@ -135,14 +143,14 @@ export function HandClearModal({ roomState, onChoose }: HandClearModalProps) {
             onClick={() => onChoose('deploy')}
           >
             <span className="hand-clear-btn-title">
-              {hc.canDeploy ? 'Bring 1 Piece Out' : 'Advance 1 Piece (+5)'}
+              {hc.canDeploy ? 'Bring 1 piece out' : 'Move 1 piece (+5)'}
             </span>
             <span className="hand-clear-btn-sub">
               {hc.canDeploy
-                ? 'Move 1 piece out of base onto your start square right away'
+                ? 'Put a piece from your base onto your start square.'
                 : hc.movableTokenIds.length > 0
-                ? 'All pieces are already out \u2014 move 1 active piece 5 spaces instead'
-                : 'No pieces waiting in base to bring out'}
+                ? 'All 4 are already out. Pick one on the board to move 5 spaces.'
+                : 'No pieces left in base or able to move.'}
             </span>
           </button>
         </div>

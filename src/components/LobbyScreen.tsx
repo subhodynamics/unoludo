@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { ChevronDown, MessageSquare, Moon, Sun, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Copy, MessageSquare, Moon, Sun, Trophy, X } from 'lucide-react';
+import { useModalFocus } from '../hooks/useModalFocus';
 import type { ThemeMode } from '../hooks/useTheme';
 import type { ChatMessage, FinishMode, GameMode, RoomState } from '../types';
 import { ChatBox } from './ChatBox';
@@ -40,6 +41,20 @@ export function LobbyScreen({
   onOpenLeaderboard,
 }: LobbyScreenProps) {
   const [chatOpen, setChatOpen] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  useModalFocus(drawerRef, chatOpen);
+
+  useEffect(() => {
+    if (!chatOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        setChatOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [chatOpen]);
 
   const isHost = roomState.mySeat === roomState.hostSeat;
   const occupiedCount = roomState.seats.filter((s) => s.occupied).length;
@@ -47,64 +62,75 @@ export function LobbyScreen({
   const anyEmpty = roomState.seats.some((s) => !s.occupied);
 
   return (
-    <section className="screen screen--lobby">
-      <div className="lobby-card">
-        <header className="lobby-header">
-          <div className="lobby-title-block">
-            <div className="lobby-emblem" aria-hidden="true">
-              <span className="lobby-emblem-pawn lobby-emblem-pawn--red" />
-              <span className="lobby-emblem-pawn lobby-emblem-pawn--blue" />
-              <span className="lobby-emblem-pawn lobby-emblem-pawn--yellow" />
-              <span className="lobby-emblem-pawn lobby-emblem-pawn--green" />
-            </div>
-            <div>
-              <h1 className="lobby-title">Game Room</h1>
-              <p className="lobby-sub">
-                Pick any open color, or share the link to invite friends.
-              </p>
-            </div>
-          </div>
+    <section className="screen screen--lobby-table">
+      {/* Top Bar: Leave | Copy Room Code | Chat & Utilities */}
+      <header className="lobby-topbar">
+        <button type="button" className="btn btn--ghost btn--sm lobby-back-btn" onClick={onLeave}>
+          <ArrowLeft className="btn-icon" aria-hidden="true" />
+          <span>Leave</span>
+        </button>
 
-          <div className="room-code-box">
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              title="Leaderboard"
-              aria-label="Open leaderboard"
-              onClick={onOpenLeaderboard}
-            >
-              <Trophy className="btn-icon" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              onClick={onToggleTheme}
-            >
-              {theme === 'dark' ? (
-                <Sun className="btn-icon" aria-hidden="true" />
-              ) : (
-                <Moon className="btn-icon" aria-hidden="true" />
-              )}
-            </button>
-            <button
-              type="button"
-              className="room-badge"
-              title="Tap to copy invite link"
-              onClick={onCopyInvite}
-            >
-              <span className="room-badge-label">Room</span>
-              <span className="room-badge-code tabular-num">{roomState.roomCode}</span>
-            </button>
-            <button type="button" className="btn btn--secondary btn--sm" onClick={onCopyInvite}>
-              Copy Link
-            </button>
-          </div>
-        </header>
+        <button
+          type="button"
+          className="room-invite-pill"
+          title="Tap to copy room invite link"
+          onClick={onCopyInvite}
+        >
+          <span className="room-invite-label">ROOM</span>
+          <span className="room-invite-code tabular-num">{roomState.roomCode}</span>
+          <Copy className="room-invite-icon" aria-hidden="true" />
+        </button>
 
+        <div className="topbar-actions">
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm lobby-chat-btn"
+            aria-label={`Table chat (${chatMessages.length})`}
+            onClick={() => setChatOpen(true)}
+          >
+            <MessageSquare className="btn-icon" aria-hidden="true" />
+            {chatMessages.length > 0 && (
+              <span className="lobby-chat-pill tabular-num">{chatMessages.length}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            aria-label="Open leaderboard"
+            onClick={onOpenLeaderboard}
+          >
+            <Trophy className="btn-icon" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            onClick={onToggleTheme}
+          >
+            {theme === 'dark' ? (
+              <Sun className="btn-icon" aria-hidden="true" />
+            ) : (
+              <Moon className="btn-icon" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Centered Tabletop Room */}
+      <main className="lobby-stage">
+        <div className="lobby-heading-row">
+          <h1 className="lobby-heading">Choose Seats</h1>
+          <span className="lobby-count-pill tabular-num">{occupiedCount} / 4 seated</span>
+        </div>
+
+        {/* 2x2 Board-Corner Seat Pods */}
         <div className="lobby-seats lobby-seats--table">
-          {[roomState.seats[0], roomState.seats[1], roomState.seats[3], roomState.seats[2]].map(
-            (seat) => {
+          {[
+            { seat: roomState.seats[0], corner: 'Top-Left' },
+            { seat: roomState.seats[1], corner: 'Top-Right' },
+            { seat: roomState.seats[3], corner: 'Bottom-Left' },
+            { seat: roomState.seats[2], corner: 'Bottom-Right' },
+          ].map(({ seat, corner }) => {
               const statusTag = !seat.occupied
                 ? 'Open'
                 : seat.isBot
@@ -134,7 +160,10 @@ export function LobbyScreen({
                     >
                       <span className="lobby-seat-pawn-cap" />
                     </span>
-                    <span className="seat-color-name">{seat.color.toUpperCase()}</span>
+                    <div className="seat-label-stack">
+                      <span className="seat-color-name">{seat.color.toUpperCase()}</span>
+                      <span className="seat-corner-tag">{corner}</span>
+                    </div>
                     <span
                       className={`seat-status-pill ${
                         seat.occupied && seat.online ? 'is-online' : ''
@@ -143,14 +172,16 @@ export function LobbyScreen({
                       {statusTag}
                     </span>
                   </div>
+
                   <div className="seat-name">
                     <span className="seat-player-name">
-                      {seat.occupied ? seat.name : 'Empty seat'}
+                      {seat.occupied ? seat.name : 'Open seat'}
                     </span>
                     {seat.seatIndex === roomState.mySeat && (
                       <span className="seat-you-tag">You</span>
                     )}
                   </div>
+
                   <div className="seat-actions">
                     {canSwitch && (
                       <button
@@ -167,7 +198,7 @@ export function LobbyScreen({
                         className="btn btn--secondary btn--xs"
                         onClick={() => onToggleBot(seat.seatIndex)}
                       >
-                        {seat.isBot ? 'Remove Bot' : 'Add Bot'}
+                        {seat.isBot ? 'Remove' : '+ Bot'}
                       </button>
                     )}
                   </div>
@@ -177,128 +208,161 @@ export function LobbyScreen({
           )}
         </div>
 
-        <div className="lobby-controls">
+        {/* Tabletop Rule Controls */}
+        <div className="lobby-rules-tray">
           <div className="lobby-settings">
             <div className="setting-item">
-              <label htmlFor="select-game-mode" className="setting-label">
-                Game Mode
-              </label>
-              <div className="select-wrap">
-                <select
-                  id="select-game-mode"
-                  className="select-input"
-                  disabled={!isHost}
-                  value={roomState.settings.gameMode || 'simple'}
-                  onChange={(e) =>
-                    onUpdateSettings({ gameMode: e.target.value as GameMode })
-                  }
-                >
-                  <option value="simple">Simple (Recommended)</option>
-                  <option value="hybrid">Classic Hybrid (Shields &amp; Combos)</option>
-                </select>
-                <ChevronDown className="select-chevron" aria-hidden="true" />
+              <span id="label-game-mode" className="setting-label">
+                Mode
+              </span>
+              <div
+                className={`segmented-control ${!isHost ? 'is-readonly' : ''}`}
+                role="radiogroup"
+                aria-labelledby="label-game-mode"
+              >
+                {(
+                  [
+                    { value: 'simple', label: 'Simple' },
+                    { value: 'hybrid', label: 'Classic Hybrid' },
+                  ] as const
+                ).map((opt) => {
+                  const active = (roomState.settings.gameMode || 'simple') === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={!isHost}
+                      className={`segment-btn ${active ? 'is-active' : ''}`}
+                      onClick={() => onUpdateSettings({ gameMode: opt.value })}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             <div className="setting-item">
-              <label htmlFor="select-finish-mode" className="setting-label">
-                Finish Rule
-              </label>
-              <div className="select-wrap">
-                <select
-                  id="select-finish-mode"
-                  className="select-input"
-                  disabled={!isHost}
-                  value={roomState.settings.finishMode}
-                  onChange={(e) =>
-                    onUpdateSettings({ finishMode: e.target.value as FinishMode })
-                  }
-                >
-                  <option value="bounce">Bounce back near finish</option>
-                  <option value="forgiving">Any roll finishes</option>
-                  <option value="exact">Exact roll to finish</option>
-                </select>
-                <ChevronDown className="select-chevron" aria-hidden="true" />
+              <span id="label-finish-mode" className="setting-label">
+                Finish
+              </span>
+              <div
+                className={`segmented-control ${!isHost ? 'is-readonly' : ''}`}
+                role="radiogroup"
+                aria-labelledby="label-finish-mode"
+              >
+                {(
+                  [
+                    { value: 'bounce', label: 'Bounce' },
+                    { value: 'forgiving', label: 'Any Roll' },
+                    { value: 'exact', label: 'Exact' },
+                  ] as const
+                ).map((opt) => {
+                  const active = roomState.settings.finishMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={!isHost}
+                      className={`segment-btn ${active ? 'is-active' : ''}`}
+                      onClick={() => onUpdateSettings({ finishMode: opt.value })}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <label className={`toggle-item ${!isHost ? 'is-disabled' : ''}`}>
-              <input
-                type="checkbox"
-                className="toggle-switch"
-                disabled={!isHost}
-                checked={Boolean(roomState.settings.turnTimerEnabled)}
-                onChange={(e) =>
-                  onUpdateSettings({ turnTimerEnabled: e.target.checked })
-                }
-              />
-              <span>30-second turn limit</span>
-            </label>
-          </div>
+            <div className="lobby-rules-footer">
+              <p className="mode-hint-line">
+                {(roomState.settings.gameMode || 'simple') === 'simple'
+                  ? '1-hit knockouts · Your color or 0 deploys'
+                  : '3 lives per piece · 3-card combos · 0 swaps'}
+              </p>
 
-          <p className="mode-hint-line">
-            {(roomState.settings.gameMode || 'simple') === 'simple'
-              ? 'One-hit captures. Play your own color or a 0 to bring a piece out.'
-              : 'Three lives per piece, 3-card color combos, 0 swaps, and Reverse moves pieces backward.'}
-          </p>
-
-          <div className="lobby-actions">
-            <button type="button" className="btn btn--ghost" onClick={onLeave}>
-              Leave
-            </button>
-            {isHost && (
-              <div className="lobby-host-btns">
-                <button
-                  type="button"
-                  className="btn btn--secondary"
-                  disabled={!anyEmpty}
-                  onClick={onFillBots}
-                >
-                  Add Bots to Empty Seats
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  disabled={!canStart}
-                  onClick={onStartGame}
-                >
-                  {canStart
-                    ? `Start Game (${occupiedCount} players)`
-                    : 'Wait for 1 more player'}
-                </button>
-              </div>
-            )}
+              <label className={`toggle-item ${!isHost ? 'is-disabled' : ''}`}>
+                <input
+                  type="checkbox"
+                  className="toggle-switch"
+                  disabled={!isHost}
+                  checked={Boolean(roomState.settings.turnTimerEnabled)}
+                  onChange={(e) =>
+                    onUpdateSettings({ turnTimerEnabled: e.target.checked })
+                  }
+                />
+                <span>30s timer</span>
+              </label>
+            </div>
           </div>
         </div>
 
-        <div className="lobby-chat-section">
-          <button
-            type="button"
-            className={`lobby-chat-toggle ${chatOpen ? 'is-open' : ''}`}
-            aria-expanded={chatOpen}
-            aria-controls="lobby-chat-panel"
-            onClick={() => setChatOpen((prev) => !prev)}
-          >
-            <span className="lobby-chat-toggle-left">
-              <MessageSquare className="btn-icon" aria-hidden="true" />
-              <span>Table Chat</span>
-              <span className="lobby-chat-count tabular-num">{chatMessages.length}</span>
-            </span>
-            <ChevronDown className="lobby-chat-chevron" aria-hidden="true" />
-          </button>
-
-          {chatOpen && (
-            <div id="lobby-chat-panel" className="lobby-chat-tray">
-              <ChatBox
-                messages={chatMessages}
-                mySeat={roomState.mySeat}
-                compact
-                onSend={onSendChat}
-              />
+        {/* Sticky Bottom Action Bar */}
+        <div className="lobby-dock">
+          {isHost ? (
+            <div className="lobby-host-btns">
+              <button
+                type="button"
+                className="btn btn--primary lobby-start-btn"
+                disabled={!canStart}
+                onClick={onStartGame}
+              >
+                {canStart
+                  ? `Start Match (${occupiedCount})`
+                  : 'Need 2+ players'}
+              </button>
+              {anyEmpty && (
+                <button
+                  type="button"
+                  className="btn btn--secondary lobby-bots-btn"
+                  onClick={onFillBots}
+                >
+                  Fill Bots
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="lobby-guest-wait" role="status">
+              Waiting for host to start the match…
             </div>
           )}
         </div>
-      </div>
+      </main>
+
+      {/* Table Chat Sheet Drawer (Never pushes Start Match off-screen) */}
+      {chatOpen && (
+        <div className="drawer-backdrop" onClick={() => setChatOpen(false)}>
+          <aside
+            ref={drawerRef}
+            className="table-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Lobby Table Chat"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="drawer-header">
+              <span className="lobby-drawer-title">Table Chat · {roomState.roomCode}</span>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                aria-label="Close chat"
+                onClick={() => setChatOpen(false)}
+              >
+                <X className="btn-icon" aria-hidden="true" />
+              </button>
+            </div>
+            <ChatBox
+              messages={chatMessages}
+              mySeat={roomState.mySeat}
+              onSend={onSendChat}
+            />
+          </aside>
+        </div>
+      )}
     </section>
   );
 }

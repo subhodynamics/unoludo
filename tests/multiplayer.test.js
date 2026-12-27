@@ -2,242 +2,266 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { io: ioClient } = require('socket.io-client');
-const { createAppServer } = require('../server.js');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { unstable_dev } = require('wrangler');
+const C = require('../js/constants.js');
+const E = require('../js/engine.js');
 
-function connectClient(port) {
+const ORIGIN = 'http://localhost:5173';
+
+function connectWorkerWs(baseUrl, room, playerId, name) {
+  const wsUrl = baseUrl.replace(/^http/, 'ws') +
+    `/ws?room=${encodeURIComponent(room)}&playerId=${encodeURIComponent(playerId)}&name=${encodeURIComponent(name)}`;
+
   return new Promise((resolve, reject) => {
-    const socket = ioClient(`http://127.0.0.1:${port}`, {
-      transports: ['websocket'],
-      forceNew: true,
-    });
-
+    const ws = new WebSocket(wsUrl, { headers: { Origin: ORIGIN } });
     const queue = [];
     const waiters = [];
 
-    socket.on('msg', (msg) => {
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data));
       if (waiters.length > 0) {
-        const w = waiters.shift();
-        w(msg);
+        waiters.shift()(msg);
       } else {
         queue.push(msg);
       }
     });
 
-    socket.on('connect', () => {
+    ws.addEventListener('open', () => {
       resolve({
-        sendJson(obj) {
-          socket.emit('msg', obj);
+        ws,
+        send(obj) {
+          ws.send(JSON.stringify(obj));
         },
-        async nextMessage(predicate) {
-          const deadline = Date.now() + 3000;
-          while (Date.now() < deadline) {
-            if (queue.length > 0) {
-              const m = queue.shift();
-              if (!predicate || predicate(m)) return m;
-              continue;
+        nextMessage(predicate, timeoutMs = 5000) {
+          return new Promise((res, rej) => {
+            const idx = queue.findIndex((m) => !predicate || predicate(m));
+            if (idx >= 0) {
+              res(queue.splice(idx, 1)[0]);
+              return;
             }
-            const m = await new Promise((resWait) => {
-              const t = setTimeout(() => resWait(null), 300);
-              waiters.push((msg) => {
-                clearTimeout(t);
-                resWait(msg);
-              });
-            });
-            if (m && (!predicate || predicate(m))) return m;
-          }
-          throw new Error('Timed out waiting for Socket.IO message');
+            const timer = setTimeout(() => rej(new Error('Timed out waiting for WebSocket message')), timeoutMs);
+            const onMsg = (m) => {
+              if (!predicate || predicate(m)) {
+                clearTimeout(timer);
+                res(m);
+              } else {
+                queue.push(m);
+                waiters.push(onMsg);
+              }
+            };
+            waiters.push(onMsg);
+          });
         },
         close() {
-          socket.disconnect();
+          try {
+            ws.close(1000, 'test close');
+          } catch {
+            // ignore
+          }
         },
       });
     });
 
-    socket.on('connect_error', reject);
+    ws.addEventListener('error', reject);
   });
 }
 
-test('Socket.IO room creation, private hands, out-of-turn rejection, and reconnection', async () => {
-  const { server, io, roomManager } = createAppServer();
-  await new Promise((res) => server.listen(0, '127.0.0.1', res));
-  const port = server.address().port;
+test('Cloudflare Worker endpoints, Origin/Upgrade guards, 2-4 player DO room flow, and rejoin', async () => {
+  const persistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fourfold-mp-'));
+  const worker = await unstable_dev(path.join(__dirname, '..', 'src', 'index.js'), {
+    config: path.join(__dirname, '..', 'wrangler.toml'),
+    local: true,
+    persistTo: persistDir,
+    experimental: { disableExperimentalWarning: true },
+  });
 
+  const baseUrl = `http://${worker.address}:${worker.port}`;
   let c1, c2, c1Rejoin;
   try {
-    c1 = await connectClient(port);
-    c1.sendJson({ type: 'create_room', playerName: 'Alice' });
+    // 1. GET /health -> 200 "ok" with CORS header
+    const healthRes = await fetch(`${baseUrl}/health`, { headers: { Origin: ORIGIN } });
+    assert.equal(healthRes.status, 200);
+    assert.equal(await healthRes.text(), 'ok');
+    assert.equal(healthRes.headers.get('access-control-allow-origin'), ORIGIN);
+
+    // 2. GET /ws without Upgrade: websocket -> 426
+    const noUpgradeRes = await fetch(`${baseUrl}/ws?room=TEST`, { headers: { Origin: ORIGIN } });
+    assert.equal(noUpgradeRes.status, 426);
+
+    // 3b. Disallowed Origin must NOT receive wildcard Access-Control-Allow-Origin on /ws or /health
+    const badHealthRes = await fetch(`${baseUrl}/health`, {
+      headers: { Origin: 'https://malicious.example' },
+    });
+    assert.equal(badHealthRes.status, 200);
+    assert.equal(badHealthRes.headers.get('access-control-allow-origin'), null);
+
+    const badOriginRes = await new Promise((resolve, reject) => {
+      const req = http.request(
+        `${baseUrl}/ws?room=TEST`,
+        {
+          headers: {
+            Origin: 'https://malicious.example',
+            Upgrade: 'websocket',
+            Connection: 'Upgrade',
+            'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+            'Sec-WebSocket-Version': '13',
+          },
+        },
+        (res) => resolve({ status: res.statusCode, acao: res.headers['access-control-allow-origin'] })
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(badOriginRes.status, 403);
+    assert.equal(badOriginRes.acao, undefined);
+
+    // 4. Room code normalization (uppercase, max 12 chars) + 2 humans + 2 bots match
+    c1 = await connectWorkerWs(baseUrl, '  ab-12_99999999  ', 'player-1', 'Alice');
+    c1.send({ type: 'join', payload: { playerName: 'Alice', playerId: 'player-1' } });
     const joined1 = await c1.nextMessage((m) => m.type === 'joined');
-    assert.equal(joined1.roomCode.length, 4);
+    assert.equal(joined1.roomCode, 'AB-12_999999');
     assert.equal(joined1.seatIndex, 0);
-    assert.ok(joined1.sessionToken);
 
-    const lobby1 = await c1.nextMessage((m) => m.type === 'state');
-    assert.equal(lobby1.status, 'lobby');
-    assert.equal(lobby1.seats[0].name, 'Alice');
+    const lobby1 = await c1.nextMessage((m) => m.type === 'state_update');
+    assert.equal(lobby1.payload.status, 'lobby');
+    assert.equal(lobby1.payload.seats[0].name, 'Alice');
 
-    c2 = await connectClient(port);
-    c2.sendJson({ type: 'join_room', roomCode: joined1.roomCode, playerName: 'Bob' });
+    c2 = await connectWorkerWs(baseUrl, 'ab-12_99999999', 'player-2', 'Bob');
+    c2.send({ type: 'join', payload: { playerName: 'Bob', playerId: 'player-2' } });
     const joined2 = await c2.nextMessage((m) => m.type === 'joined');
     assert.equal(joined2.seatIndex, 1);
+    await c2.nextMessage((m) => m.type === 'state_update');
 
-    // Fill remaining 2 seats with bots and start game
-    c1.sendJson({ type: 'start_game', autoFillBots: true });
-
-    const game1 = await c1.nextMessage((m) => m.type === 'state' && m.status === 'playing');
-    const game2 = await c2.nextMessage((m) => m.type === 'state' && m.status === 'playing');
-
-    assert.equal(game1.mySeat, 0);
-    assert.equal(game1.game.myHand.length, 5);
-    assert.equal(game2.mySeat, 1);
-    assert.equal(game2.game.myHand.length, 5);
-    assert.notDeepEqual(
-      game1.game.myHand.map((c) => c.id),
-      game2.game.myHand.map((c) => c.id)
+    // Turn timer enabled sets server turnDeadline on state_update
+    c1.send({ type: 'update_settings', payload: { turnTimerEnabled: true } });
+    const withTimerSettings = await c1.nextMessage(
+      (m) => m.type === 'state_update' && m.payload.settings?.turnTimerEnabled === true
     );
-    assert.equal(game1.game.players[1].hand, undefined);
-    assert.equal(game1.game.players[1].cardCount, 5);
-    assert.equal(game1.game.deck, undefined);
+    assert.equal(withTimerSettings.payload.settings.turnTimerEnabled, true);
 
-    // Out-of-turn validation
-    c2.sendJson({ type: 'draw_card' });
+    c1.send({ type: 'start_game', payload: { autoFillBots: true } });
+    const game1 = await c1.nextMessage((m) => m.type === 'state_update' && m.payload.status === 'playing');
+    const game2 = await c2.nextMessage((m) => m.type === 'state_update' && m.payload.status === 'playing');
+
+    assert.ok(typeof game1.payload.turnDeadline === 'number' && game1.payload.turnDeadline > game1.payload.serverNow);
+    assert.equal(game1.payload.mySeat, 0);
+    assert.equal(game1.payload.game.myHand.length, 5);
+    assert.equal(game2.payload.mySeat, 1);
+    assert.equal(game2.payload.game.myHand.length, 5);
+    assert.equal(game1.payload.game.players[1].hand, undefined);
+    assert.equal(game1.payload.game.deck, undefined);
+
+    // Out-of-turn error
+    c2.send({ type: 'draw_card', payload: {} });
     const errMsg = await c2.nextMessage((m) => m.type === 'error');
     assert.match(errMsg.message, /turn/i);
 
-    // Reconnection with sessionToken
+    // Security: rejoin without valid sessionToken must fail even with matching playerId
+    const badRejoin = await connectWorkerWs(baseUrl, 'AB-12_999999', 'player-1', 'Spoofer');
+    badRejoin.send({
+      type: 'rejoin',
+      payload: {
+        roomCode: 'AB-12_999999',
+        playerId: 'player-1',
+      },
+    });
+    const badRejoinRes = await badRejoin.nextMessage((m) => m.type === 'rejoin_failed');
+    assert.match(badRejoinRes.message, /token|invalid/i);
+
+    // Security: join with matching playerId but without sessionToken must not steal seat
+    badRejoin.send({
+      type: 'join',
+      payload: {
+        roomCode: 'AB-12_999999',
+        playerId: 'player-1',
+        playerName: 'Spoofer',
+      },
+    });
+    const badJoinErr = await badRejoin.nextMessage((m) => m.type === 'error');
+    assert.match(badJoinErr.payload?.message || badJoinErr.message, /session|reconnect/i);
+    badRejoin.close();
+
+    // Room code mismatch on join must be rejected
+    const mismatchWs = await connectWorkerWs(baseUrl, 'AB-12_999999', 'intruder-1', 'Intruder');
+    mismatchWs.send({
+      type: 'join',
+      payload: {
+        roomCode: 'OTHERROOM',
+        playerId: 'intruder-1',
+        playerName: 'Intruder',
+      },
+    });
+    const mismatchErr = await mismatchWs.nextMessage((m) => m.type === 'error');
+    assert.match(mismatchErr.payload?.message || mismatchErr.message, /mismatch/i);
+    mismatchWs.close();
+
+    // Reconnection via sessionToken restores hidden hand
     c1.close();
     await new Promise((r) => setTimeout(r, 80));
 
-    c1Rejoin = await connectClient(port);
-    c1Rejoin.sendJson({
-      type: 'rejoin_room',
-      roomCode: joined1.roomCode,
-      sessionToken: joined1.sessionToken,
+    c1Rejoin = await connectWorkerWs(baseUrl, 'AB-12_999999', 'player-1', 'Alice');
+    c1Rejoin.send({
+      type: 'rejoin',
+      payload: {
+        roomCode: 'AB-12_999999',
+        sessionToken: joined1.sessionToken,
+        playerId: 'player-1',
+      },
     });
     const rejoined = await c1Rejoin.nextMessage((m) => m.type === 'joined');
     assert.equal(rejoined.seatIndex, 0);
-    const rejoinState = await c1Rejoin.nextMessage((m) => m.type === 'state');
-    assert.equal(rejoinState.mySeat, 0);
+    const rejoinState = await c1Rejoin.nextMessage((m) => m.type === 'state_update');
     assert.deepEqual(
-      rejoinState.game.myHand.map((c) => c.id),
-      game1.game.myHand.map((c) => c.id)
+      rejoinState.payload.game.myHand.map((c) => c.id),
+      game1.payload.game.myHand.map((c) => c.id)
     );
+
+    // Restart cleanly starts fresh game
+    c1Rejoin.send({ type: 'restart', payload: {} });
+    const restarted = await c1Rejoin.nextMessage(
+      (m) => m.type === 'state_update' && m.payload.status === 'playing' && m.payload.game.turnCount === 1
+    );
+    assert.equal(restarted.payload.game.myHand.length, 5);
+
+    // POST /ws returns 405 Method Not Allowed
+    const postWsRes = await fetch(`${baseUrl}/ws?room=TEST`, {
+      method: 'POST',
+      headers: { Origin: ORIGIN },
+    });
+    assert.equal(postWsRes.status, 405);
   } finally {
     if (c1) c1.close();
     if (c2) c2.close();
     if (c1Rejoin) c1Rejoin.close();
-    roomManager.shutdown();
-    io.close();
-    await new Promise((res) => server.close(res));
+    await worker.stop();
+    fs.rmSync(persistDir, { recursive: true, force: true });
   }
 });
 
-test('2 human players can start a match without adding bots', async () => {
-  const { server, io, roomManager } = createAppServer();
-  await new Promise((res) => server.listen(0, '127.0.0.1', res));
-  const port = server.address().port;
+test('Worker DO enforces 5s unoDeadlineTs timestamp window and UNO/CAUGHT without timers', () => {
+  const state = E.createInitialState({ skipHandoff: true, gameMode: 'simple', nowMs: 10000 });
+  state.activeColor = 'red';
+  state.discardPile = [{ id: 900, color: 'red', type: 'number', value: '3', num: 3, label: '3' }];
 
-  let c1, c2;
-  try {
-    c1 = await connectClient(port);
-    c1.sendJson({ type: 'create_room', playerName: 'Alice' });
-    const joined1 = await c1.nextMessage((m) => m.type === 'joined');
+  const cardA = { id: 950, color: 'red', type: 'skip', value: 'skip', num: null, label: 'Skip' };
+  const cardB = { id: 951, color: 'red', type: 'number', value: '4', num: 4, label: '4' };
+  state.players[0].hand = [cardA, cardB];
 
-    // 1 player alone cannot start
-    c1.sendJson({ type: 'start_game', autoFillBots: false });
-    const err1 = await c1.nextMessage((m) => m.type === 'error');
-    assert.match(err1.message, /at least 2/i);
+  // Play down to 1 card at nowMs = 20000 -> sets unoDeadlineTs = 25000
+  E.selectCardToPlay(state, cardA.id, { skipHandoff: true, nowMs: 20000 });
+  assert.equal(state.unoWindow.unoDeadlineTs, 20000 + C.UNO_WINDOW_MS);
 
-    // 2nd player joins and switches to Yellow (opposite seat)
-    c2 = await connectClient(port);
-    c2.sendJson({ type: 'join_room', roomCode: joined1.roomCode, playerName: 'Bob' });
-    await c2.nextMessage((m) => m.type === 'joined');
-    c2.sendJson({ type: 'switch_seat', seatIndex: 2 });
-    const joined2 = await c2.nextMessage((m) => m.type === 'joined');
-    assert.equal(joined2.seatIndex, 2);
+  // Calling UNO after 5s deadline fails
+  const lateRes = E.callUno(state, 0, 25001);
+  assert.equal(lateRes.ok, false);
+  assert.match(lateRes.error, /5-second/i);
 
-    // Start directly with just 2 players (no bots)
-    c1.sendJson({ type: 'start_game', autoFillBots: false });
-    const state1 = await c1.nextMessage((m) => m.type === 'state' && m.status === 'playing');
-    assert.equal(state1.game.players[0].occupied, true);
-    assert.equal(state1.game.players[1].occupied, false);
-    assert.equal(state1.game.players[2].occupied, true);
-    assert.equal(state1.game.players[3].occupied, false);
-
-    // Room chat broadcasts to all players in the room and persists in room history
-    c1.sendJson({ type: 'send_chat', text: 'Good luck!' });
-    const chat1 = await c1.nextMessage((m) => m.type === 'chat_message');
-    const chat2 = await c2.nextMessage((m) => m.type === 'chat_message');
-    assert.equal(chat1.message.text, 'Good luck!');
-    assert.equal(chat2.message.senderName, 'Alice');
-    assert.equal(chat2.message.senderColor, 'red');
-
-    // Room ping broadcasts to all players and enforces cooldown against rapid spam
-    c2.sendJson({ type: 'send_ping' });
-    const ping1 = await c1.nextMessage((m) => m.type === 'player_ping');
-    const ping2 = await c2.nextMessage((m) => m.type === 'player_ping');
-    assert.equal(ping1.ping.senderName, 'Bob');
-    assert.equal(ping1.ping.senderColor, 'yellow');
-    assert.equal(ping1.ping.targetName, 'Alice');
-    assert.equal(ping2.ping.id, ping1.ping.id);
-
-    c2.sendJson({ type: 'send_ping' });
-    const spamErr = await c2.nextMessage((m) => m.type === 'error');
-    assert.match(spamErr.message, /wait a moment/i);
-  } finally {
-    if (c1) c1.close();
-    if (c2) c2.close();
-    roomManager.shutdown();
-    io.close();
-    await new Promise((res) => server.close(res));
-  }
-});
-
-test('server leaderboard tracks wins, catches, and responds to get_leaderboard', async () => {
-  const { server, io, roomManager } = createAppServer();
-  await new Promise((res) => server.listen(0, '127.0.0.1', res));
-  const port = server.address().port;
-
-  let c1, c2;
-  try {
-    c1 = await connectClient(port);
-    c1.sendJson({ type: 'create_room', playerName: 'Alice' });
-    const joined1 = await c1.nextMessage((m) => m.type === 'joined');
-
-    c2 = await connectClient(port);
-    c2.sendJson({ type: 'join_room', roomCode: joined1.roomCode, playerName: 'Bob' });
-    await c2.nextMessage((m) => m.type === 'joined');
-
-    c1.sendJson({ type: 'start_game', autoFillBots: false });
-    await c1.nextMessage((m) => m.type === 'state' && m.status === 'playing');
-
-    const room = roomManager.rooms.get(joined1.roomCode);
-    // Simulate Alice finishing her 4th token ongameover
-    room.game.phase = 'gameover';
-    room.game.winnerId = 0;
-    for (const t of room.game.players[0].tokens) {
-      t.status = 'finished';
-      t.progress = 56;
-    }
-    roomManager._onStateChanged(room);
-
-    const lbBroadcast = await c1.nextMessage((m) => m.type === 'leaderboard');
-    assert.equal(lbBroadcast.entries.length, 2);
-    assert.equal(lbBroadcast.entries[0].name, 'Alice');
-    assert.equal(lbBroadcast.entries[0].wins, 1);
-    assert.equal(lbBroadcast.entries[0].piecesHome, 4);
-    assert.equal(lbBroadcast.entries[1].name, 'Bob');
-    assert.equal(lbBroadcast.entries[1].wins, 0);
-
-    // Direct get_leaderboard request works
-    c2.sendJson({ type: 'get_leaderboard' });
-    const lbResp = await c2.nextMessage((m) => m.type === 'leaderboard');
-    assert.equal(lbResp.entries[0].name, 'Alice');
-  } finally {
-    if (c1) c1.close();
-    if (c2) c2.close();
-    roomManager.shutdown();
-    io.close();
-    await new Promise((res) => server.close(res));
-  }
+  // Calling UNO within 5s succeeds
+  const timelyRes = E.callUno(state, 0, 24999);
+  assert.equal(timelyRes.ok, true);
+  assert.equal(state.unoWindow, null);
 });

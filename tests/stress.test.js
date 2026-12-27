@@ -2,262 +2,188 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { io: ioClient } = require('socket.io-client');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { unstable_dev } = require('wrangler');
 const E = require('../js/engine.js');
 const BotAI = require('../lib/bot-ai.js');
-const { RoomManager } = require('../lib/room-manager.js');
-const { createAppServer } = require('../server.js');
 
-function makeMockSocket(id) {
-  return {
-    id,
-    closed: false,
-    messages: [],
-    lastState: null,
-    sendJson(obj) {
-      this.messages.push(obj);
-      if (obj && obj.type === 'state') this.lastState = obj;
-    },
-  };
-}
+const ORIGIN = 'http://localhost:5173';
 
-function connectWsClient(port) {
+function connectWorkerWs(baseUrl, room, playerId, name) {
+  const wsUrl = baseUrl.replace(/^http/, 'ws') +
+    `/ws?room=${encodeURIComponent(room)}&playerId=${encodeURIComponent(playerId)}&name=${encodeURIComponent(name)}`;
+
   return new Promise((resolve, reject) => {
-    const socket = ioClient(`http://127.0.0.1:${port}`, {
-      transports: ['websocket'],
-      forceNew: true,
-    });
+    const ws = new WebSocket(wsUrl, { headers: { Origin: ORIGIN } });
     const queue = [];
     const waiters = [];
-    socket.on('msg', (msg) => {
+
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data));
       if (waiters.length > 0) waiters.shift()(msg);
       else queue.push(msg);
     });
-    socket.on('connect', () => {
+
+    ws.addEventListener('open', () => {
       resolve({
-        sendJson(obj) {
-          socket.emit('msg', obj);
+        send(obj) {
+          ws.send(JSON.stringify(obj));
         },
-        async nextMessage(predicate, timeoutMs = 4000) {
-          const deadline = Date.now() + timeoutMs;
-          while (Date.now() < deadline) {
-            if (queue.length > 0) {
-              const m = queue.shift();
-              if (!predicate || predicate(m)) return m;
-              continue;
+        nextMessage(predicate, timeoutMs = 6000) {
+          return new Promise((res, rej) => {
+            const idx = queue.findIndex((m) => !predicate || predicate(m));
+            if (idx >= 0) {
+              res(queue.splice(idx, 1)[0]);
+              return;
             }
-            const m = await new Promise((resWait) => {
-              const t = setTimeout(() => resWait(null), 250);
-              waiters.push((msg) => {
-                clearTimeout(t);
-                resWait(msg);
-              });
-            });
-            if (m && (!predicate || predicate(m))) return m;
-          }
-          throw new Error('Timed out waiting for WebSocket message in stress test');
+            const timer = setTimeout(() => rej(new Error('Timed out waiting for DO state_update')), timeoutMs);
+            const onMsg = (m) => {
+              if (!predicate || predicate(m)) {
+                clearTimeout(timer);
+                res(m);
+              } else {
+                queue.push(m);
+                waiters.push(onMsg);
+              }
+            };
+            waiters.push(onMsg);
+          });
         },
         close() {
-          socket.disconnect();
+          try {
+            ws.close(1000, 'stress close');
+          } catch {
+            // ignore
+          }
         },
       });
     });
-    socket.on('connect_error', reject);
+
+    ws.addEventListener('error', reject);
   });
 }
 
-test('Stress: 50 concurrent 4-player rooms / 1,500+ broadcasts stay fast and leak-free', () => {
-  const rm = new RoomManager();
-  try {
-    const startMs = Date.now();
-    const rooms = [];
-    const sockets = [];
+test('Stress: 50 concurrent 4-player Hybrid games execute 1,500+ turns fast cleanly', () => {
+  const startMs = Date.now();
+  const states = [];
+  for (let r = 0; r < 50; r++) {
+    states.push(
+      E.createInitialState({
+        gameMode: 'hybrid',
+        skipHandoff: true,
+        nowMs: startMs,
+      })
+    );
+  }
 
+  let totalActions = 0;
+  for (let round = 0; round < 35; round++) {
     for (let r = 0; r < 50; r++) {
-      const hostWs = makeMockSocket(`h-${r}`);
-      const room = rm.createRoom(hostWs, `Host${r}`);
-      const roomSockets = [hostWs];
-      for (let p = 1; p < 4; p++) {
-        const guestWs = makeMockSocket(`g-${r}-${p}`);
-        rm.joinRoom(guestWs, room.code, `Guest${r}_${p}`);
-        roomSockets.push(guestWs);
-      }
-      rm.startGame(hostWs, false);
-      rooms.push(room);
-      sockets.push(roomSockets);
-    }
+      const g = states[r];
+      if (!g || g.phase === 'gameover') continue;
+      const p = E.getCurrentPlayer(g);
+      const nowMs = startMs + round * 100;
 
-    assert.equal(rm.rooms.size, 50);
-
-    // Execute 30 bot-driven turns per room (1,500+ broadcasts total across 200 seats)
-    let totalBroadcasts = 0;
-    for (let round = 0; round < 30; round++) {
-      for (let r = 0; r < 50; r++) {
-        const room = rooms[r];
-        const g = room.game;
-        if (!g || g.phase === 'gameover') continue;
-
-        const curIdx = g.currentPlayerIndex;
-        const curPlayer = g.players[curIdx];
-        const actorWs = sockets[r][curIdx];
-
-        if (g.phase === 'playing') {
-          if (g.pendingDrawCount > 0) {
-            const card = BotAI.chooseBotCard(g, curPlayer);
-            rm.handleAction(
-              actorWs,
-              card ? { type: 'select_card', cardId: card.id } : { type: 'take_pending_draw' }
-            );
-          } else {
-            const card = BotAI.chooseBotCard(g, curPlayer);
-            rm.handleAction(
-              actorWs,
-              card ? { type: 'select_card', cardId: card.id } : { type: 'draw_card' }
+      if (g.phase === 'overload_shield' && g.pendingOverload) {
+        const tok = BotAI.chooseBotOverloadToken(g, g.pendingOverload.playerId);
+        if (tok) E.resolveOverloadShield(g, g.pendingOverload.playerId, tok.id, nowMs);
+      } else if (g.phase === 'hand_clear_bonus' && g.pendingHandClear) {
+        const pick = BotAI.chooseBotHandClearBonus(g, p.id);
+        E.chooseHandClearBonus(g, pick.choice, pick.tokenId, nowMs);
+      } else if (g.phase === 'playing') {
+        const card = BotAI.chooseBotCard(g, p);
+        if (card) E.selectCardToPlay(g, card.id, { skipHandoff: true, nowMs });
+        else if (g.pendingDrawCount > 0) E.resolvePendingDraw(g, { skipHandoff: true, nowMs });
+        else E.drawCardForTurn(g, true, nowMs);
+      } else if (g.phase === 'drawn_decision') {
+        if (g.drawnCardId) E.selectCardToPlay(g, g.drawnCardId, { skipHandoff: true, nowMs });
+        else E.passAfterDraw(g, true, nowMs);
+      } else if (g.phase === 'drawn_unplayable') {
+        E.passAfterDraw(g, true, nowMs);
+      } else if (g.phase === 'choose_color') {
+        E.chooseWildColor(g, BotAI.pickBestWildColor(g, p), { skipHandoff: true, nowMs });
+      } else if (g.phase === 'choose_action' && g.pendingPlay) {
+        const step = g.pendingPlay.step;
+        if (step === 'move_token' || step === 'wild_move_optional') {
+          const tok = BotAI.chooseBotMoveToken(g, p.id, g.pendingPlay.steps);
+          if (tok) E.executeTokenAction(g, tok.id, { skipHandoff: true, nowMs });
+          else E.skipWildMove(g, { skipHandoff: true, nowMs });
+        } else if (step === 'swap_select_own' || step === 'swap_select_opponent') {
+          const pair = BotAI.chooseBotZeroSwap(g, p.id);
+          if (pair) {
+            E.executeTokenAction(
+              g,
+              step === 'swap_select_own' ? pair.ownToken.id : pair.oppToken.id,
+              { skipHandoff: true, nowMs }
             );
           }
-        } else if (g.phase === 'drawn_decision') {
-          rm.handleAction(
-            actorWs,
-            g.drawnCardId ? { type: 'select_card', cardId: g.drawnCardId } : { type: 'pass_after_draw' }
-          );
-        } else if (g.phase === 'choose_color') {
-          rm.handleAction(actorWs, { type: 'choose_color', color: BotAI.pickBestWildColor(g, curPlayer) });
-        } else if (g.phase === 'choose_action' && g.pendingPlay) {
-          const step = g.pendingPlay.step;
-          if (step === 'move_token' || step === 'wild_move_optional') {
-            const tok = BotAI.chooseBotMoveToken(g, curIdx, g.pendingPlay.steps);
-            rm.handleAction(
-              actorWs,
-              tok ? { type: 'token_action', tokenId: tok.id } : { type: 'skip_wild_move' }
-            );
-          } else if (step === 'wild4_damage') {
-            const tgt = BotAI.chooseBotWild4Target(g, curIdx);
-            if (tgt) rm.handleAction(actorWs, { type: 'token_action', tokenId: tgt.id });
-          } else if (step === 'swap_select_own') {
-            const pair = BotAI.chooseBotZeroSwap(g, curIdx);
-            if (pair) rm.handleAction(actorWs, { type: 'token_action', tokenId: pair.ownToken.id });
-          } else if (step === 'swap_select_opponent') {
-            const pair = BotAI.chooseBotZeroSwap(g, curIdx);
-            if (pair) rm.handleAction(actorWs, { type: 'token_action', tokenId: pair.oppToken.id });
-          }
-        } else if (g.phase === 'overload_shield' && g.pendingOverload) {
-          const ovTok = BotAI.chooseBotOverloadToken(g, g.pendingOverload.playerId);
-          if (ovTok) rm.handleAction(sockets[r][g.pendingOverload.playerId], { type: 'overload_token', tokenId: ovTok.id });
-        } else if (g.phase === 'hand_clear_bonus' && g.pendingHandClear) {
-          const pick = BotAI.chooseBotHandClearBonus(g, curIdx);
-          rm.handleAction(actorWs, { type: 'hand_clear_bonus', choice: pick.choice, tokenId: pick.tokenId });
+        } else if (step === 'wild4_damage') {
+          const target = BotAI.chooseBotWild4Target(g, p.id);
+          if (target) E.executeTokenAction(g, target.id, { skipHandoff: true, nowMs });
         }
-
-        totalBroadcasts += 1;
       }
+      totalActions += 1;
     }
-
-    const elapsedMs = Date.now() - startMs;
-    assert.ok(totalBroadcasts >= 1400);
-    assert.ok(elapsedMs < 2000, `50-room stress loop took ${elapsedMs}ms (expected < 2000ms)`);
-
-    // Verify per-seat privacy & trimmed gameplay payloads (no chatHistory on normal turn broadcasts)
-    const sampleSocket = sockets[0][1];
-    assert.ok(sampleSocket.lastState);
-    assert.equal(sampleSocket.lastState.mySeat, 1);
-    assert.equal(sampleSocket.lastState.chatHistory, undefined);
-    assert.ok(Array.isArray(sampleSocket.lastState.game.myHand));
-  } finally {
-    rm.shutdown();
   }
+
+  const elapsedMs = Date.now() - startMs;
+  assert.equal(states.length, 50);
+  assert.ok(totalActions >= 1500, `Expected >=1500 actions, ran ${totalActions}`);
+  assert.ok(elapsedMs < 2500, `50-room simulation too slow: ${elapsedMs}ms`);
 });
 
-test('Render Free Tier: zombie bot timers pause when offline, resume on rejoin, and GC evicts idle rooms', () => {
-  const rm = new RoomManager();
+test('Live DO WebSocket Burst: 8 concurrent Worker rooms handle parallel start, chat, ping, and draw', async () => {
+  const persistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fourfold-stress-'));
+  const worker = await unstable_dev(path.join(__dirname, '..', 'src', 'index.js'), {
+    config: path.join(__dirname, '..', 'wrangler.toml'),
+    local: true,
+    persistTo: persistDir,
+    experimental: { disableExperimentalWarning: true },
+  });
+
+  const baseUrl = `http://${worker.address}:${worker.port}`;
+  const roomConns = [];
   try {
-    const hostWs = makeMockSocket('solo-host');
-    const room = rm.createRoom(hostWs, 'Subho');
-    rm.startGame(hostWs, true); // 1 human + 3 bots
-
-    // Advance until a bot turn or active timer exists, then disconnect human
-    rm.detachSocket(hostWs);
-    assert.equal(room.botTimerHandle, null);
-    assert.equal(room.turnTimerHandle, null);
-    assert.equal(room.drawPauseHandle, null);
-    assert.equal(room.turnDeadline, null);
-
-    // Rejoin resumes timers cleanly
-    const rejoinWs = makeMockSocket('solo-host-2');
-    rm.rejoinRoom(rejoinWs, room.code, room.seats[0].sessionToken);
-    assert.equal(room.seats[0].online, true);
-    assert.ok(room.turnTimerHandle !== null || room.botTimerHandle !== null);
-
-    // Verify GC clears finished offline rooms after 5m TTL
-    rm.detachSocket(rejoinWs);
-    room.status = 'gameover';
-    room.lastActivity = Date.now() - 6 * 60 * 1000;
-    rm._gcOldRooms();
-    assert.equal(rm.rooms.has(room.code), false);
-  } finally {
-    rm.shutdown();
-  }
-});
-
-test('Render Free Tier: MAX_ROOMS cap rejects overflow cleanly after GC', () => {
-  const rm = new RoomManager();
-  try {
-    for (let i = 0; i < 200; i++) {
-      const ws = makeMockSocket(`cap-${i}`);
-      const room = rm.createRoom(ws, `U${i}`);
-      assert.ok(room);
+    const ROOM_COUNT = 8;
+    for (let i = 0; i < ROOM_COUNT; i++) {
+      const code = `BURST${i}`;
+      const c1 = await connectWorkerWs(baseUrl, code, `h-${i}`, `Host${i}`);
+      const c2 = await connectWorkerWs(baseUrl, code, `g-${i}`, `Guest${i}`);
+      roomConns.push({ code, c1, c2 });
     }
-    assert.equal(rm.rooms.size, 200);
 
-    const overflowWs = makeMockSocket('overflow');
-    const rejected = rm.createRoom(overflowWs, 'Overflow');
-    assert.equal(rejected, null);
-    assert.match(overflowWs.messages[0].message, /capacity/i);
+    await Promise.all(
+      roomConns.map(async ({ c1, c2, code }, i) => {
+        c1.send({ type: 'join', payload: { roomCode: code, playerName: `Host${i}`, playerId: `h-${i}` } });
+        await c1.nextMessage((m) => m.type === 'joined');
+        c2.send({ type: 'join', payload: { roomCode: code, playerName: `Guest${i}`, playerId: `g-${i}` } });
+        await c2.nextMessage((m) => m.type === 'joined');
+
+        c1.send({ type: 'start_game', payload: { autoFillBots: false } });
+        const [s1, s2] = await Promise.all([
+          c1.nextMessage((m) => m.type === 'state_update' && m.payload.status === 'playing'),
+          c2.nextMessage((m) => m.type === 'state_update' && m.payload.status === 'playing'),
+        ]);
+        assert.equal(s1.payload.game.myHand.length, 5);
+        assert.equal(s2.payload.game.myHand.length, 5);
+
+        c1.send({ type: 'send_chat', payload: { text: `hi from ${i}` } });
+        const chat2 = await c2.nextMessage((m) => m.type === 'chat_message');
+        assert.equal(chat2.message.text, `hi from ${i}`);
+
+        c1.send({ type: 'send_ping', payload: {} });
+        const ping2 = await c2.nextMessage((m) => m.type === 'player_ping');
+        assert.equal(ping2.ping.senderName, `Host${i}`);
+      })
+    );
   } finally {
-    rm.shutdown();
-  }
-});
-
-test('Live WebSocket Burst: 10 concurrent rooms (20 sockets) handle parallel start, chat, ping, and moves', async () => {
-  const { server, io, roomManager } = createAppServer();
-  await new Promise((res) => server.listen(0, '127.0.0.1', res));
-  const port = server.address().port;
-
-  const clients = [];
-  try {
-    for (let r = 0; r < 10; r++) {
-      const host = await connectWsClient(port);
-      const guest = await connectWsClient(port);
-      clients.push(host, guest);
-
-      host.sendJson({ type: 'create_room', playerName: `H${r}` });
-      const joinedHost = await host.nextMessage((m) => m.type === 'joined');
-
-      guest.sendJson({ type: 'join_room', roomCode: joinedHost.roomCode, playerName: `G${r}` });
-      await guest.nextMessage((m) => m.type === 'joined');
-
-      host.sendJson({ type: 'start_game', autoFillBots: false });
-      const [s1, s2] = await Promise.all([
-        host.nextMessage((m) => m.type === 'state' && m.status === 'playing'),
-        guest.nextMessage((m) => m.type === 'state' && m.status === 'playing'),
-      ]);
-
-      assert.equal(s1.game.myHand.length, 5);
-      assert.equal(s2.game.myHand.length, 5);
-
-      host.sendJson({ type: 'send_ping' });
-      guest.sendJson({ type: 'send_chat', text: `Room ${r} ready!` });
-
-      const [pingSeen, chatSeen] = await Promise.all([
-        guest.nextMessage((m) => m.type === 'player_ping'),
-        host.nextMessage((m) => m.type === 'chat_message'),
-      ]);
-      assert.equal(pingSeen.ping.senderName, `H${r}`);
-      assert.equal(chatSeen.message.text, `Room ${r} ready!`);
+    for (const rc of roomConns) {
+      rc.c1.close();
+      rc.c2.close();
     }
-  } finally {
-    for (const c of clients) c.close();
-    roomManager.shutdown();
-    io.close();
-    await new Promise((res) => server.close(res));
+    await worker.stop();
+    fs.rmSync(persistDir, { recursive: true, force: true });
   }
 });

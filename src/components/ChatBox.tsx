@@ -42,7 +42,7 @@ export function ChatBox({ messages, mySeat, compact = false, onSend }: ChatBoxPr
       <ul ref={listRef} className="chat-messages" aria-live="polite">
         {messages.length === 0 ? (
           <li className="chat-empty">
-            Table chat is open. Messages stay saved on your device.
+            Say hi to the table. Chat stays saved on your device.
           </li>
         ) : (
           messages.map((m) => {

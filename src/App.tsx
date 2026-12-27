@@ -1,11 +1,22 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { GameWorkspace } from './components/GameWorkspace';
 import { LandingScreen } from './components/LandingScreen';
-import { LobbyScreen } from './components/LobbyScreen';
-import { HandClearModal, WildColorModal } from './components/Modals';
+import { OpeningIntro } from './components/OpeningIntro';
 import { useReduceMotion } from './hooks/useReduceMotion';
 import { useSocketGame } from './hooks/useSocketGame';
 import { useTheme } from './hooks/useTheme';
+
+const LazyLobbyScreen = lazy(() =>
+  import('./components/LobbyScreen').then((m) => ({ default: m.LobbyScreen }))
+);
+const LazyGameWorkspace = lazy(() =>
+  import('./components/GameWorkspace').then((m) => ({ default: m.GameWorkspace }))
+);
+const LazyWildColorModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.WildColorModal }))
+);
+const LazyHandClearModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.HandClearModal }))
+);
 
 const LazyGameOverModal = lazy(() =>
   import('./components/SecondaryModals').then((m) => ({ default: m.GameOverModal }))
@@ -110,6 +121,46 @@ export function App() {
     Boolean(savedSession?.roomCode && savedSession?.sessionToken) &&
     (!urlRoom || urlRoom === savedSession?.roomCode);
 
+  const [introOpen, setIntroOpen] = useState(() => !reduceMotion && !urlRoom && !canOfferReconnect);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      setIntroOpen(false);
+    }
+  }, [reduceMotion]);
+
+  // Preload Lobby, GameWorkspace & Modals chunks after initial landing screen settles (or as soon as lobby opens)
+  useEffect(() => {
+    if (introOpen) return;
+    const warm = () => {
+      void import('./components/LobbyScreen');
+      void import('./components/GameWorkspace');
+      void import('./components/Modals');
+    };
+    if (roomState?.status === 'lobby') {
+      warm();
+      return;
+    }
+    if (roomState) return;
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(warm);
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(warm, 1600);
+    return () => window.clearTimeout(timer);
+  }, [introOpen, roomState]);
+
+  const tableFallback = (
+    <div className="table-loading-fallback" role="status" aria-live="polite">
+      <span className="table-loading-dot" aria-hidden="true" />
+      <span>Entering table…</span>
+    </div>
+  );
+
   return (
     <div className="app-shell">
       {/* Toasts */}
@@ -122,17 +173,21 @@ export function App() {
       </div>
 
       {!roomState && (
-        <LandingScreen
-          connected={connected}
-          connectionStatus={connectionStatus}
-          theme={theme}
-          initialName={savedSession?.playerName || ''}
-          reconnectCode={canOfferReconnect ? savedSession?.roomCode : undefined}
-          onToggleTheme={toggleTheme}
+        <>
+          <OpeningIntro active={introOpen} onComplete={() => setIntroOpen(false)} />
+          <LandingScreen
+            connected={connected}
+            connectionStatus={connectionStatus}
+            theme={theme}
+            reduceMotion={reduceMotion}
+            introActive={introOpen}
+            initialName={savedSession?.playerName || ''}
+            reconnectCode={canOfferReconnect ? savedSession?.roomCode : undefined}
+            onToggleTheme={toggleTheme}
           onCreateRoom={(playerName) => {
             if (connectionStatus === 'no_server') {
               showToast(
-                'Multiplayer backend not linked yet. Deploy server.js (e.g. Render) and set VITE_SOCKET_URL on Vercel.',
+                'Multiplayer backend not linked yet. Deploy fourfold-server (Cloudflare Workers) and set VITE_WS_URL on Vercel.',
                 'error'
               );
               return;
@@ -143,7 +198,7 @@ export function App() {
           onJoinRoom={(roomCode, playerName) => {
             if (connectionStatus === 'no_server') {
               showToast(
-                'Multiplayer backend not linked yet. Deploy server.js (e.g. Render) and set VITE_SOCKET_URL on Vercel.',
+                'Multiplayer backend not linked yet. Deploy fourfold-server (Cloudflare Workers) and set VITE_WS_URL on Vercel.',
                 'error'
               );
               return;
@@ -164,29 +219,32 @@ export function App() {
           onOpenRules={() => setRulesOpen(true)}
           onOpenLeaderboard={openLeaderboard}
         />
+        </>
       )}
 
       {roomState?.status === 'lobby' && (
-        <LobbyScreen
-          roomState={roomState}
-          theme={theme}
-          chatMessages={chatMessages}
-          onToggleTheme={toggleTheme}
-          onSendChat={sendChat}
-          onCopyInvite={copyInvite}
-          onSwitchSeat={(seatIndex) => send({ type: 'switch_seat', seatIndex })}
-          onToggleBot={(seatIndex) => send({ type: 'toggle_bot', seatIndex })}
-          onFillBots={() => send({ type: 'fill_bots' })}
-          onUpdateSettings={(patch) => send({ type: 'update_settings', ...patch })}
-          onStartGame={() => send({ type: 'start_game', autoFillBots: false })}
-          onLeave={leaveRoom}
-          onOpenLeaderboard={openLeaderboard}
-        />
+        <Suspense fallback={tableFallback}>
+          <LazyLobbyScreen
+            roomState={roomState}
+            theme={theme}
+            chatMessages={chatMessages}
+            onToggleTheme={toggleTheme}
+            onSendChat={sendChat}
+            onCopyInvite={copyInvite}
+            onSwitchSeat={(seatIndex) => send({ type: 'switch_seat', seatIndex })}
+            onToggleBot={(seatIndex) => send({ type: 'toggle_bot', seatIndex })}
+            onFillBots={() => send({ type: 'fill_bots' })}
+            onUpdateSettings={(patch) => send({ type: 'update_settings', ...patch })}
+            onStartGame={() => send({ type: 'start_game', autoFillBots: false })}
+            onLeave={leaveRoom}
+            onOpenLeaderboard={openLeaderboard}
+          />
+        </Suspense>
       )}
 
       {roomState && roomState.status !== 'lobby' && (
-        <>
-          <GameWorkspace
+        <Suspense fallback={tableFallback}>
+          <LazyGameWorkspace
             roomState={roomState}
             theme={theme}
             reduceMotion={reduceMotion}
@@ -214,28 +272,26 @@ export function App() {
             onHandClearDeploy={handleHandClearDeploy}
             onNotify={showToast}
           />
-          <WildColorModal
+          <LazyWildColorModal
             roomState={roomState}
             onChooseColor={(color) => send({ type: 'choose_color', color })}
             onCancel={handleCancelPending}
           />
-          <HandClearModal
+          <LazyHandClearModal
             roomState={roomState}
             onChoose={(choice, tokenId) =>
               send({ type: 'hand_clear_bonus', choice, tokenId })
             }
           />
-          <Suspense fallback={null}>
-            {roomState.game?.phase === 'gameover' && (
-              <LazyGameOverModal
-                roomState={roomState}
-                onRematch={() => send({ type: 'rematch' })}
-                onLeave={leaveRoom}
-                onOpenLeaderboard={openLeaderboard}
-              />
-            )}
-          </Suspense>
-        </>
+          {roomState.game?.phase === 'gameover' && (
+            <LazyGameOverModal
+              roomState={roomState}
+              onRematch={() => send({ type: 'rematch' })}
+              onLeave={leaveRoom}
+              onOpenLeaderboard={openLeaderboard}
+            />
+          )}
+        </Suspense>
       )}
 
       <Suspense fallback={null}>
