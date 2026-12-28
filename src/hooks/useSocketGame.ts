@@ -236,7 +236,13 @@ export function useSocketGame() {
   const [savedSession, setSavedSession] = useState<SavedSession | null>(() => loadSavedSession());
   const [autoRotate, setAutoRotate] = useState<boolean>(() => loadAutoRotatePref());
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [joinError, setJoinError] = useState<{
+    code: string;
+    roomCode: string;
+    message: string;
+  } | null>(null);
   const toastIdRef = useRef(1);
+  const keepReconnectRef = useRef(false);
 
   const showToast = useCallback((message: string, kind: ToastItem['kind'] = 'info') => {
     const id = toastIdRef.current++;
@@ -366,6 +372,7 @@ export function useSocketGame() {
             const payload = msg.payload && typeof msg.payload === 'object' ? msg.payload : msg;
 
             if (msg.type === 'joined') {
+              setJoinError(null);
               const joinedCode = String(payload.roomCode || roomCode);
               const joinedToken = String(payload.sessionToken || '');
               const current = loadSavedSession() || {};
@@ -382,15 +389,17 @@ export function useSocketGame() {
             }
 
             if (msg.type === 'left_room') {
-              const current = loadSavedSession() || {};
-              const cleared: SavedSession = { playerName: current.playerName || '' };
-              saveSession(cleared);
-              setSavedSession(cleared);
+              if (!keepReconnectRef.current) {
+                const current = loadSavedSession() || {};
+                const cleared: SavedSession = { playerName: current.playerName || '' };
+                saveSession(cleared);
+                setSavedSession(cleared);
+              }
               setRoomState(null);
               setChatMessages([]);
               setLastPing(null);
               activeConnTargetRef.current = null;
-              updateRoomUrlParam();
+              if (!keepReconnectRef.current) updateRoomUrlParam();
               closeCurrentSocket(true);
               return;
             }
@@ -404,6 +413,27 @@ export function useSocketGame() {
               updateRoomUrlParam();
               closeCurrentSocket(true);
               logWarn('room', 'Rejoin failed', payload.message || msg.message);
+              return;
+            }
+
+            if (msg.type === 'join_failed') {
+              const code = String(payload.code || msg.code || 'JOIN_FAILED');
+              const failedCode = String(payload.roomCode || msg.roomCode || roomCode);
+              const message = String(
+                payload.message || msg.message || 'Could not join that room.'
+              );
+              setJoinError({ code, roomCode: failedCode, message });
+              showToast(message, 'error');
+              activeConnTargetRef.current = null;
+              setConnected(true);
+              setConnectionStatus('connected');
+              closeCurrentSocket(true);
+              return;
+            }
+
+            if (msg.type === 'notice') {
+              const message = String(payload.message || msg.message || '');
+              if (message) showToast(message, 'info');
               return;
             }
 
@@ -560,14 +590,21 @@ export function useSocketGame() {
       }
 
       if (rawType === 'create_room') {
-        const roomCode = generateRoomCode();
+        const requested = String(rawPayload.roomCode || '')
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '')
+          .slice(0, 4);
+        const roomCode = requested.length === 4 ? requested : generateRoomCode();
         const playerName = String(rawPayload.playerName || 'Player 1').trim() || 'Player 1';
+        setJoinError(null);
         connectToRoomSocket(roomCode, playerName, {
           type: 'join',
           payload: {
             roomCode,
             playerName,
             playerId: playerIdRef.current,
+            intent: 'create',
           },
         });
         return;
@@ -581,12 +618,14 @@ export function useSocketGame() {
         const playerName = String(rawPayload.playerName || 'Player').trim() || 'Player';
         if (!roomCode) return;
         const sess = loadSavedSession();
+        setJoinError(null);
         connectToRoomSocket(roomCode, playerName, {
           type: 'join',
           payload: {
             roomCode,
             playerName,
             playerId: playerIdRef.current,
+            intent: 'join',
             sessionToken:
               sess?.roomCode === roomCode && sess?.sessionToken ? sess.sessionToken : undefined,
           },
@@ -681,17 +720,24 @@ export function useSocketGame() {
         // ignore send error
       }
     }
+    // Leaving mid-match keeps the saved session so the landing screen can
+    // offer Rejoin until the match ends; leaving a lobby frees the seat
+    // server-side, so there is nothing to rejoin.
+    const keepReconnect = Boolean(roomState && roomState.status === 'playing');
+    keepReconnectRef.current = keepReconnect;
     const existing = loadSavedSession() || {};
-    const cleared = { playerName: existing.playerName || '' };
-    saveSession(cleared);
-    setSavedSession(cleared);
+    if (!keepReconnect) {
+      const cleared = { playerName: existing.playerName || '' };
+      saveSession(cleared);
+      setSavedSession(cleared);
+      updateRoomUrlParam();
+    }
     setRoomState(null);
     setChatMessages([]);
     setLastPing(null);
     activeConnTargetRef.current = null;
-    updateRoomUrlParam();
     closeCurrentSocket(true);
-  }, [closeCurrentSocket]);
+  }, [closeCurrentSocket, roomState]);
 
   const sendChat = useCallback(
     (text: string) => {
@@ -733,21 +779,47 @@ export function useSocketGame() {
         })
         .catch((err) => {
           if (err && (err as Error).name === 'AbortError') return;
-          navigator.clipboard
-            ?.writeText(url)
-            .then(() => showToast(`Invite link copied (${roomState.roomCode})`, 'success'))
-            .catch(() => showToast(`Room Code: ${roomState.roomCode}`, 'info'));
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard
+              .writeText(url)
+              .then(() => showToast(`Invite link copied (${roomState.roomCode})`, 'success'))
+              .catch(() => showToast(`Room Code: ${roomState.roomCode}`, 'info'));
+          } else {
+            showToast(`Room Code: ${roomState.roomCode}`, 'info');
+          }
         });
       return;
     }
+
+    const fallbackCopy = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(
+          ok
+            ? `Invite link copied for Room ${roomState.roomCode}!`
+            : `Room Code: ${roomState.roomCode}`,
+          ok ? 'success' : 'info'
+        );
+      } catch {
+        showToast(`Room Code: ${roomState.roomCode}`, 'info');
+      }
+    };
 
     if (navigator.clipboard?.writeText) {
       navigator.clipboard
         .writeText(url)
         .then(() => showToast(`Invite link copied for Room ${roomState.roomCode}!`, 'success'))
-        .catch(() => showToast(`Room Code: ${roomState.roomCode}`, 'info'));
+        .catch(fallbackCopy);
     } else {
-      showToast(`Room Code: ${roomState.roomCode}`, 'info');
+      fallbackCopy();
     }
   }, [roomState?.roomCode, showToast]);
 
@@ -772,5 +844,7 @@ export function useSocketGame() {
     dismissReconnect,
     leaveRoom,
     copyInvite,
+    joinError,
+    clearJoinError: () => setJoinError(null),
   };
 }

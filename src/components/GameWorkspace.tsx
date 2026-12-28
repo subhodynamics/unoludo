@@ -89,6 +89,41 @@ function formatCardChip(card: Card): string {
   return `${colorName} ${card.label}`;
 }
 
+function describeCardTitle(card: Card): string {
+  if (card.color === 'wild') return card.type === 'wild4' ? 'Wild +4' : 'Wild';
+  const colorName = card.color.charAt(0).toUpperCase() + card.color.slice(1);
+  return `${colorName} ${card.label}`;
+}
+
+function describeCardEffect(card: Card, gameMode: string): string {
+  const simple = gameMode === 'simple';
+  switch (card.type) {
+    case 'skip':
+      return 'Skips the next player — they lose their turn.';
+    case 'reverse':
+      return simple
+        ? 'Flips turn order (acts as Skip with 2 players).'
+        : 'Flips turn order and pieces move backward for 1 round.';
+    case 'draw2':
+      return 'Next player draws 2 unless they stack +2, Wild, or Wild +4.';
+    case 'wild':
+      return 'Play anytime. Pick the next color; you may also move a piece 1 space.';
+    case 'wild4':
+      return simple
+        ? 'Play anytime. Pick the next color; next player draws 4 unless they stack Wild or Wild +4.'
+        : 'Play anytime. Pick the next color, knock 1 shield off a rival piece, and next player draws 4 unless they stack.';
+    default:
+      if (card.num === 0) {
+        return simple
+          ? 'Brings a piece out of base onto your start square.'
+          : 'Swap one of your outer-track pieces with a rival piece.';
+      }
+      return simple
+        ? `Move a piece ${card.num} spaces. Playing your own color also brings a piece out.`
+        : `Move a piece ${card.num} spaces. Three matching colors in a row brings a piece out.`;
+  }
+}
+
 const TurnCountdown = memo(function TurnCountdown({
   deadline,
   clockOffsetMs,
@@ -154,6 +189,7 @@ export function GameWorkspace({
   const [activeTab, setActiveTab] = useState<'moves' | 'chat'>('moves');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [inspectedCard, setInspectedCard] = useState<Card | null>(null);
   const [isMobileLayout, setIsMobileLayout] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 960px)').matches : false
   );
@@ -664,6 +700,7 @@ export function GameWorkspace({
             type="button"
             className="room-badge room-badge--compact"
             title="Copy invite link"
+            aria-label={`Copy invite link for room ${roomState.roomCode}`}
             onClick={onCopyInvite}
           >
             <span className="room-badge-label">Room</span>
@@ -703,7 +740,9 @@ export function GameWorkspace({
           {g.reverseMoveTurnsLeft > 0 && (
             <div className="hud-pill hud-pill--warn" title="Pieces move backward">
               <span>Reverse</span>
-              <span className="tabular-num">{g.reverseMoveTurnsLeft}t</span>
+              <span className="tabular-num">
+                {g.reverseMoveTurnsLeft} {g.reverseMoveTurnsLeft === 1 ? 'turn' : 'turns'}
+              </span>
             </div>
           )}
         </div>
@@ -1082,12 +1121,16 @@ export function GameWorkspace({
                         className={`discard-layer-item ${isTop ? 'is-top' : 'is-under'}`}
                         style={isTop ? { zIndex: idx + 2 } : style}
                       >
-                        <UnoCard
-                          card={card}
-                          gameMode={g.gameMode}
-                          compact
-                          ringColor={isTop && card.color === 'wild' ? g.activeColor : undefined}
-                        />
+                        {isTop ? (
+                          <UnoCard
+                            card={card}
+                            gameMode={g.gameMode}
+                            compact
+                            ringColor={card.color === 'wild' ? g.activeColor : undefined}
+                          />
+                        ) : (
+                          <div className="discard-under-card" aria-hidden="true" />
+                        )}
                       </div>
                     );
                   })}
@@ -1441,7 +1484,7 @@ export function GameWorkspace({
                   Switch Card
                 </button>
               )}
-              <span className="hand-hint hide-sm">{promptText}</span>
+              <span className="hand-hint turn-prompt" role="status">{promptText}</span>
             </div>
 
             {/* Mobile/Tablet Container-Anchored Comms Controls (Never overlaps board/dealer mat) */}
@@ -1505,12 +1548,31 @@ export function GameWorkspace({
                   fanAngle={fanAngle}
                   fanOffsetY={fanOffsetY}
                   onSelect={handleCardSelect}
+                  onInspect={setInspectedCard}
                 />
               </div>
             );
           })}
         </div>
       </footer>
+
+      {inspectedCard && (
+        <div className="card-inspect-popover" role="dialog" aria-label="Card explanation">
+          <UnoCard card={inspectedCard} gameMode={g.gameMode} compact />
+          <div className="card-inspect-text">
+            <strong>{describeCardTitle(inspectedCard)}</strong>
+            <span>{describeCardEffect(inspectedCard, g.gameMode)}</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            aria-label="Close card explanation"
+            onClick={() => setInspectedCard(null)}
+          >
+            <X className="btn-icon" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Auto-Dismissing Chat Dialogue Bubbles & Room Ping Alert */}
       {(pingAlert || chatBubbles.length > 0) && (
@@ -1619,7 +1681,7 @@ export function GameWorkspace({
                     setActiveTab('moves');
                   }}
                 >
-                  Moves · {g.turnCount}
+                  Moves · {g.logs.length}
                 </button>
                 <button
                   type="button"

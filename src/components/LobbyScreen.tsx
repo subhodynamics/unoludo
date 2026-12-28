@@ -22,6 +22,7 @@ interface LobbyScreenProps {
   }) => void;
   onStartGame: () => void;
   onLeave: () => void;
+  onRename?: (playerName: string) => void;
   onOpenLeaderboard: () => void;
 }
 
@@ -38,9 +39,15 @@ export function LobbyScreen({
   onUpdateSettings,
   onStartGame,
   onLeave,
+  onRename,
   onOpenLeaderboard,
 }: LobbyScreenProps) {
   const [chatOpen, setChatOpen] = useState(false);
+  const mySeatName = roomState.seats[roomState.mySeat]?.name || '';
+  const [renameDraft, setRenameDraft] = useState(mySeatName);
+  useEffect(() => {
+    setRenameDraft(mySeatName);
+  }, [mySeatName]);
   const drawerRef = useRef<HTMLElement>(null);
   useModalFocus(drawerRef, chatOpen);
 
@@ -74,6 +81,7 @@ export function LobbyScreen({
           type="button"
           className="room-invite-pill"
           title="Tap to copy room invite link"
+          aria-label={`Copy invite link for room ${roomState.roomCode}`}
           onClick={onCopyInvite}
         >
           <span className="room-invite-label">ROOM</span>
@@ -208,6 +216,53 @@ export function LobbyScreen({
           )}
         </div>
 
+        {onRename && (
+          <form
+            className="lobby-rename-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const next = renameDraft.trim();
+              if (next && next !== mySeatName) onRename(next);
+            }}
+          >
+            <label htmlFor="lobby-rename-input" className="field-label">
+              Your name
+            </label>
+            <div className="lobby-rename-controls">
+              <input
+                id="lobby-rename-input"
+                type="text"
+                className="text-input"
+                maxLength={18}
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+              />
+              <span className="field-counter tabular-num" aria-hidden="true">
+                {renameDraft.length}/18
+              </span>
+              <button
+                type="submit"
+                className="btn btn--secondary btn--sm"
+                disabled={!renameDraft.trim() || renameDraft.trim() === mySeatName}
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        )}
+
+        {occupiedCount === 2 &&
+          (() => {
+            const occ = roomState.seats.filter((seat) => seat.occupied).map((seat) => seat.seatIndex);
+            const opposite = Math.abs(occ[0] - occ[1]) === 2;
+            return opposite ? null : (
+              <p className="lobby-tip" role="note">
+                Tip for 2 players: opposite corners (Red/Yellow or Blue/Green) read best on
+                the board — tap “Sit here” to move.
+              </p>
+            );
+          })()}
+
         {/* Tabletop Rule Controls */}
         <div className="lobby-rules-tray">
           <div className="lobby-settings">
@@ -279,11 +334,20 @@ export function LobbyScreen({
             </div>
 
             <div className="lobby-rules-footer">
-              <p className="mode-hint-line">
-                {(roomState.settings.gameMode || 'simple') === 'simple'
-                  ? '1-hit knockouts · Your color or 0 deploys'
-                  : '3 lives per piece · 3-card combos · 0 swaps'}
-              </p>
+              <div className="mode-hint-lines">
+                <p className="mode-hint-line">
+                  {(roomState.settings.gameMode || 'simple') === 'simple'
+                    ? 'Simple: play your color or 0 to bring a piece out. One hit knocks rivals back to base. Reverse flips turn order.'
+                    : 'Classic Hybrid: 3 matching colors in a row (or 3 of your color) deploys. Pieces have 3 shields, 0 swaps pieces, Reverse moves pieces backward for a round.'}
+                </p>
+                <p className="mode-hint-line">
+                  {roomState.settings.finishMode === 'forgiving'
+                    ? 'Any Roll finish: overshooting home still finishes the piece.'
+                    : roomState.settings.finishMode === 'exact'
+                    ? 'Exact finish: land on home with the exact card value; overshoot does not move.'
+                    : 'Bounce finish: overshooting home bounces the piece back.'}
+                </p>
+              </div>
 
               <label className={`toggle-item ${!isHost ? 'is-disabled' : ''}`}>
                 <input

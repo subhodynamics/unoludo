@@ -457,7 +457,7 @@
           baseToken.status = 'active';
           baseToken.progress = 0;
           baseToken.shields = 1;
-          addLog(state, player.color, `${player.name} played ${player.name} and brought a piece out!`);
+          addLog(state, player.color, `${player.name} played ${formatCardName(card)} and brought a piece out!`);
           return baseToken;
         }
       }
@@ -509,7 +509,7 @@
           ? 'a double color streak'
           : sharedTriggered
           ? 'a 3-card color streak'
-          : `3 ${player.name} cards`;
+          : `3 ${player.color.charAt(0).toUpperCase() + player.color.slice(1)} cards`;
         addLog(state, player.color, `${player.name} got ${reason} and brought a piece out!`);
         return baseToken;
       } else {

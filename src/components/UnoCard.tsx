@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from 'react';
+import { memo, useRef, type CSSProperties } from 'react';
 import type { Card, GameMode } from '../types';
 
 interface UnoCardProps {
@@ -14,6 +14,7 @@ interface UnoCardProps {
   fanOffsetY?: number;
   onClick?: () => void;
   onSelect?: (cardId: number) => void;
+  onInspect?: (card: Card) => void;
 }
 
 function renderCornerContent(card: Card) {
@@ -74,6 +75,7 @@ export const UnoCard = memo(function UnoCard({
   fanOffsetY = 0,
   onClick,
   onSelect,
+  onInspect,
 }: UnoCardProps) {
   const classes = [
     'uno-card',
@@ -101,6 +103,23 @@ export const UnoCard = memo(function UnoCard({
     card.type === 'draw2' ||
     (card.type === 'wild4' && gameMode === 'simple');
   const handlePress = onSelect ? () => onSelect(card.id) : onClick;
+  const longPressTimer = useRef<number | null>(null);
+  const longPressFired = useRef(false);
+  const clearLongPress = () => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  };
+  const startLongPress = () => {
+    if (!onInspect) return;
+    longPressFired.current = false;
+    clearLongPress();
+    longPressTimer.current = window.setTimeout(() => {
+      longPressFired.current = true;
+      onInspect(card);
+    }, 480);
+  };
 
   const centerContent =
     card.type === 'skip' ? (
@@ -169,7 +188,23 @@ export const UnoCard = memo(function UnoCard({
         style={fanStyle}
         disabled={!playable}
         aria-label={formatCardAria(card, gameMode)}
-        onClick={playable ? handlePress : undefined}
+        title={onInspect ? 'Tap to play · Long-press for what this card does' : undefined}
+        onPointerDown={startLongPress}
+        onPointerUp={clearLongPress}
+        onPointerLeave={clearLongPress}
+        onPointerCancel={clearLongPress}
+        onContextMenu={onInspect ? (e) => e.preventDefault() : undefined}
+        onClick={
+          playable
+            ? () => {
+                if (longPressFired.current) {
+                  longPressFired.current = false;
+                  return;
+                }
+                handlePress?.();
+              }
+            : undefined
+        }
       >
         {inner}
       </button>

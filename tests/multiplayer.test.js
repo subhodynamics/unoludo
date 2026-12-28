@@ -318,3 +318,79 @@ test('Worker DO paces bot turns via alarms with distinct bot names', async () =>
     fs.rmSync(persistDir, { recursive: true, force: true });
   }
 });
+
+test('join intent does not create rooms; create intent, rename, and bot seat swap', async () => {
+  const persistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fourfold-join-'));
+  const worker = await unstable_dev(path.join(__dirname, '..', 'src', 'index.js'), {
+    config: path.join(__dirname, '..', 'wrangler.toml'),
+    local: true,
+    persistTo: persistDir,
+    experimental: { disableExperimentalWarning: true },
+  });
+  const baseUrl = `http://${worker.address}:${worker.port}`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let host, guest, squatter;
+  try {
+    // Joining a non-existent room must fail and must NOT create it
+    guest = await connectWorkerWs(baseUrl, 'ZZZZ', 'guest-1', 'Guest');
+    guest.send({ type: 'join', payload: { roomCode: 'ZZZZ', playerName: 'Guest', playerId: 'guest-1', intent: 'join' } });
+    const notFound = await guest.nextMessage((m) => m.type === 'join_failed');
+    assert.equal(notFound.code, 'ROOM_NOT_FOUND');
+    assert.match(notFound.message, /not found/i);
+
+    guest.send({ type: 'join', payload: { roomCode: 'ZZZZ', playerName: 'Guest', playerId: 'guest-1', intent: 'join' } });
+    const stillNotFound = await guest.nextMessage((m) => m.type === 'join_failed');
+    assert.equal(stillNotFound.code, 'ROOM_NOT_FOUND', 'failed join must not create the room');
+
+    // Explicit create works and makes the creator host
+    host = await connectWorkerWs(baseUrl, 'ZZZZ', 'host-1', 'Host');
+    host.send({ type: 'join', payload: { roomCode: 'ZZZZ', playerName: 'Host', playerId: 'host-1', intent: 'create' } });
+    const joinedHost = await host.nextMessage((m) => m.type === 'joined');
+    assert.equal(joinedHost.seatIndex, 0);
+    await host.nextMessage((m) => m.type === 'state_update');
+
+    // Creating an existing room is refused for someone else
+    squatter = await connectWorkerWs(baseUrl, 'ZZZZ', 'squat-1', 'Squat');
+    squatter.send({ type: 'join', payload: { roomCode: 'ZZZZ', playerName: 'Squat', playerId: 'squat-1', intent: 'create' } });
+    const exists = await squatter.nextMessage((m) => m.type === 'join_failed');
+    assert.equal(exists.code, 'ROOM_EXISTS');
+    squatter.close();
+
+    // Join intent now succeeds into the existing room
+    guest.send({ type: 'join', payload: { roomCode: 'ZZZZ', playerName: 'Guest', playerId: 'guest-1', intent: 'join' } });
+    const joinedGuest = await guest.nextMessage((m) => m.type === 'joined');
+    assert.equal(joinedGuest.seatIndex, 1);
+
+    // Rename in lobby (whitespace-only rejected by cleanName fallback path)
+    await sleep(200);
+    guest.send({ type: 'rename_player', payload: { playerName: '  Guesty  ' } });
+    const renamed = await guest.nextMessage(
+      (m) => m.type === 'state_update' && m.payload.seats[1].name === 'Guesty'
+    );
+    assert.equal(renamed.payload.seats[1].name, 'Guesty');
+
+    // Host adds a bot at seat 2, then guest sits there: bot swaps to guest's
+    // old seat instead of being kicked (occupied count stays 3)
+    await sleep(200);
+    host.send({ type: 'toggle_bot', payload: { seatIndex: 2 } });
+    await host.nextMessage(
+      (m) => m.type === 'state_update' && m.payload.seats[2].isBot === true
+    );
+    await sleep(200);
+    guest.send({ type: 'switch_seat', payload: { seatIndex: 2 } });
+    const swapped = await guest.nextMessage(
+      (m) =>
+        m.type === 'state_update' &&
+        m.payload.seats[2].name === 'Guesty' &&
+        m.payload.seats[1].isBot === true
+    );
+    assert.equal(swapped.payload.seats.filter((s) => s.occupied).length, 3);
+    const notice = await guest.nextMessage((m) => m.type === 'notice' && /moved to your old seat/.test(m.message));
+    assert.match(notice.message, /moved to your old seat/);
+  } finally {
+    if (host) host.close();
+    if (guest) guest.close();
+    if (squatter) squatter.close();
+    await worker.stop();
+  }
+});

@@ -421,3 +421,27 @@ test('Simple Mode deploys on own color or 0, does 1-hit capture, and keeps Rever
   assert.equal(state.reverseMoveTurnsLeft, 0);
   assert.equal(state.currentPlayerIndex, 0);
 });
+
+test('Simple Mode deploy log names the card, not the player twice', () => {
+  const state = E.createInitialState({
+    rng: deterministicRng(),
+    gameMode: 'simple',
+    skipHandoff: true,
+    playerConfigs: [
+      { name: 'Sora', occupied: true, isBot: false },
+      { name: 'Pip', occupied: true, isBot: false },
+      { name: 'Empty1', occupied: false, isBot: false },
+      { name: 'Empty2', occupied: false, isBot: false },
+    ],
+  });
+  state.activeColor = 'red';
+  state.discardPile = [{ id: 900, color: 'red', type: 'number', value: '3', num: 3, label: '3' }];
+  const red4 = { id: 970, color: 'red', type: 'number', value: '4', num: 4, label: '4' };
+  state.players[0].hand = [red4, { id: 971, color: 'blue', type: 'number', value: '2', num: 2, label: '2' }];
+
+  const res = E.selectCardToPlay(state, red4.id, { skipHandoff: true });
+  assert.equal(res.ok, true);
+  const deployLog = state.logs.find((l) => l.text.includes('brought a piece out'));
+  assert.ok(deployLog, 'expected a deploy log entry');
+  assert.equal(deployLog.text, 'Sora played Red 4 and brought a piece out!');
+});

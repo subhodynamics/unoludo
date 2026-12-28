@@ -955,9 +955,23 @@ export class GameRoom extends DurableObject {
       typeof this.room.turnDeadline === 'number' &&
       nowMs >= this.room.turnDeadline
     ) {
+      const timedOutSeatIdx = this.room.game.currentPlayerIndex;
+      const timedOutSeat = this.room.seats[timedOutSeatIdx];
       this._forceTimeoutTurn(nowMs);
       this._runAutomatedTurns(nowMs);
       changed = true;
+      if (timedOutSeat && !timedOutSeat.isBot) {
+        for (const ws of this.ctx.getWebSockets()) {
+          const att = ws.deserializeAttachment() || {};
+          if (att.seatIndex === timedOutSeatIdx) {
+            sendJson(ws, {
+              type: 'notice',
+              message: 'Time up — we played your turn for you.',
+              payload: { message: 'Time up — we played your turn for you.' },
+            });
+          }
+        }
+      }
     }
 
     if (changed) {
@@ -1019,6 +1033,32 @@ export class GameRoom extends DurableObject {
         const pId = String(payload.playerId || att.playerId || '').trim() || crypto.randomUUID();
         const token = String(payload.sessionToken || '');
         const pName = cleanName(payload.playerName || payload.name || att.name, 'Player');
+        // Explicit intent distinguishes "join an existing room" from "create a
+        // new one". Legacy clients that send plain 'join' with no intent keep
+        // the old create-if-missing behaviour for backwards compatibility.
+        const intent =
+          msgType === 'create_room'
+            ? 'create'
+            : msgType === 'join_room'
+            ? 'join'
+            : payload.intent === 'create' || payload.intent === 'join'
+            ? payload.intent
+            : null;
+
+        if (!this.room && intent === 'join') {
+          sendJson(ws, {
+            type: 'join_failed',
+            code: 'ROOM_NOT_FOUND',
+            roomCode,
+            message: `Room ${roomCode} not found. Check the code, or create it instead.`,
+            payload: {
+              code: 'ROOM_NOT_FOUND',
+              roomCode,
+              message: `Room ${roomCode} not found. Check the code, or create it instead.`,
+            },
+          });
+          return;
+        }
 
         if (!this.room) {
           this.room = this._createRoomRecord(roomCode, pName, pId, nowMs);
@@ -1039,6 +1079,26 @@ export class GameRoom extends DurableObject {
           });
           this._broadcastState({ includeChat: true, nowMs });
           return;
+        }
+
+        if (intent === 'create') {
+          const reclaimSeat = this.room.seats.find(
+            (seat) => seat.occupied && !seat.isBot && seat.playerId === pId && token && token === seat.sessionToken
+          );
+          if (!reclaimSeat) {
+            sendJson(ws, {
+              type: 'join_failed',
+              code: 'ROOM_EXISTS',
+              roomCode: this.room.code,
+              message: `Room ${this.room.code} already exists. Join it instead, or create a different room.`,
+              payload: {
+                code: 'ROOM_EXISTS',
+                roomCode: this.room.code,
+                message: `Room ${this.room.code} already exists. Join it instead, or create a different room.`,
+              },
+            });
+            return;
+          }
         }
 
         // If playerId already belongs to an occupied seat, require matching sessionToken to reclaim it
@@ -1264,7 +1324,7 @@ export class GameRoom extends DurableObject {
       }
 
       // 5. Lobby controls
-      if (msgType === 'switch_seat' || msgType === 'toggle_bot' || msgType === 'fill_bots' || msgType === 'update_settings') {
+      if (msgType === 'switch_seat' || msgType === 'toggle_bot' || msgType === 'fill_bots' || msgType === 'update_settings' || msgType === 'rename_player') {
         room.lastLobbyActionBySeat = room.lastLobbyActionBySeat || {};
         if (nowMs - (room.lastLobbyActionBySeat[seatIndex] || 0) < LOBBY_CONTROL_COOLDOWN_MS) {
           return;
@@ -1285,14 +1345,29 @@ export class GameRoom extends DurableObject {
         const prevName = seat.name;
         const prevToken = seat.sessionToken;
         const prevPid = seat.playerId;
+        const targetWasBot = Boolean(target.occupied && target.isBot);
+        const botName = targetWasBot ? target.name : null;
+        const botArchetype = targetWasBot ? target.botArchetype : null;
 
-        seat.occupied = false;
-        seat.isBot = false;
-        seat.online = false;
-        seat.botArchetype = null;
-        seat.name = seat.defaultName;
-        seat.sessionToken = null;
-        seat.playerId = null;
+        if (targetWasBot) {
+          // Swap: the bot moves to the seat being vacated instead of being
+          // silently kicked out of the lobby (player count stays the same).
+          seat.occupied = true;
+          seat.isBot = true;
+          seat.online = true;
+          seat.botArchetype = botArchetype;
+          seat.name = botName;
+          seat.sessionToken = null;
+          seat.playerId = null;
+        } else {
+          seat.occupied = false;
+          seat.isBot = false;
+          seat.online = false;
+          seat.botArchetype = null;
+          seat.name = seat.defaultName;
+          seat.sessionToken = null;
+          seat.playerId = null;
+        }
 
         target.occupied = true;
         target.isBot = false;
@@ -1320,6 +1395,37 @@ export class GameRoom extends DurableObject {
           sessionToken: target.sessionToken,
         });
         this._broadcastState({ nowMs });
+        if (targetWasBot) {
+          sendJson(ws, {
+            type: 'notice',
+            message: `You took the ${target.color} seat — ${botName} (bot) moved to your old seat.`,
+            payload: {
+              message: `You took the ${target.color} seat — ${botName} (bot) moved to your old seat.`,
+            },
+          });
+        }
+        return;
+      }
+
+      if (msgType === 'rename_player') {
+        if (room.status !== 'lobby') {
+          sendError(ws, 'You can only change your name in the lobby.');
+          return;
+        }
+        const nextName = cleanName(payload.playerName || payload.name, '');
+        if (!nextName) {
+          sendError(ws, 'Name cannot be blank.');
+          return;
+        }
+        seat.name = nextName;
+        room.lastActivity = nowMs;
+        this._persistRoom(nowMs);
+        this._broadcastState({ nowMs });
+        sendJson(ws, {
+          type: 'notice',
+          message: `Name updated to ${nextName}.`,
+          payload: { message: `Name updated to ${nextName}.` },
+        });
         return;
       }
 

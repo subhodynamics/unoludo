@@ -51,14 +51,49 @@ export function App() {
     dismissReconnect,
     leaveRoom,
     copyInvite,
+    joinError,
+    clearJoinError,
   } = useSocketGame();
 
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const gameRef = useRef(roomState?.game);
   gameRef.current = roomState?.game;
 
   const openRules = useCallback(() => setRulesOpen(true), []);
+
+  const requestLeave = useCallback(() => setLeaveConfirmOpen(true), []);
+  const confirmLeave = useCallback(() => {
+    setLeaveConfirmOpen(false);
+    leaveRoom();
+  }, [leaveRoom]);
+
+  // Browser Back while at a table asks before leaving instead of doing
+  // nothing (SPA has no routes). Cancelling re-arms the history entry.
+  useEffect(() => {
+    if (!roomState) return;
+    try {
+      window.history.pushState({ fourfoldTable: roomState.roomCode }, '');
+    } catch {
+      // history unavailable; Back simply keeps its default behaviour
+    }
+    const onPopState = () => setLeaveConfirmOpen(true);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomState?.roomCode, roomState?.status]);
+
+  const cancelLeave = useCallback(() => {
+    setLeaveConfirmOpen(false);
+    if (roomState) {
+      try {
+        window.history.pushState({ fourfoldTable: roomState.roomCode }, '');
+      } catch {
+        // ignore
+      }
+    }
+  }, [roomState]);
 
   const openLeaderboard = useCallback(() => {
     send({ type: 'get_leaderboard' });
@@ -183,8 +218,10 @@ export function App() {
             introActive={introOpen}
             initialName={savedSession?.playerName || ''}
             reconnectCode={canOfferReconnect ? savedSession?.roomCode : undefined}
+            joinError={joinError}
+            onClearJoinError={clearJoinError}
             onToggleTheme={toggleTheme}
-          onCreateRoom={(playerName) => {
+          onCreateRoom={(playerName, roomCode) => {
             if (connectionStatus === 'no_server') {
               showToast(
                 'Multiplayer backend not linked yet. Deploy fourfold-server (Cloudflare Workers) and set VITE_WS_URL on Vercel.',
@@ -193,7 +230,7 @@ export function App() {
               return;
             }
             rememberName(playerName);
-            send({ type: 'create_room', playerName });
+            send({ type: 'create_room', playerName, roomCode });
           }}
           onJoinRoom={(roomCode, playerName) => {
             if (connectionStatus === 'no_server') {
@@ -236,7 +273,11 @@ export function App() {
             onFillBots={() => send({ type: 'fill_bots' })}
             onUpdateSettings={(patch) => send({ type: 'update_settings', ...patch })}
             onStartGame={() => send({ type: 'start_game', autoFillBots: false })}
-            onLeave={leaveRoom}
+            onLeave={requestLeave}
+            onRename={(playerName) => {
+              rememberName(playerName);
+              send({ type: 'rename_player', playerName });
+            }}
             onOpenLeaderboard={openLeaderboard}
           />
         </Suspense>
@@ -259,7 +300,7 @@ export function App() {
             onCopyInvite={copyInvite}
             onToggleRotate={toggleAutoRotate}
             onOpenRules={openRules}
-            onLeave={leaveRoom}
+            onLeave={requestLeave}
             onSelectCard={handleSelectCard}
             onTokenClick={handleTokenClick}
             onDrawCard={handleDrawCard}
@@ -292,6 +333,37 @@ export function App() {
             />
           )}
         </Suspense>
+      )}
+
+      {leaveConfirmOpen && roomState && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leave-confirm-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) cancelLeave();
+          }}
+        >
+          <div className="modal-card modal-card--sm">
+            <div className="modal-header">
+              <h2 id="leave-confirm-title">Leave this table?</h2>
+            </div>
+            <p className="modal-sub">
+              {roomState.status === 'playing'
+                ? 'The match keeps going without you, but you can rejoin from the home screen while it is still running.'
+                : 'You will give up your seat in this lobby.'}
+            </p>
+            <div className="leave-confirm-actions">
+              <button type="button" className="btn btn--ghost" onClick={cancelLeave}>
+                Stay
+              </button>
+              <button type="button" className="btn btn--danger" onClick={confirmLeave}>
+                Leave Table
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <Suspense fallback={null}>

@@ -13,8 +13,10 @@ interface LandingScreenProps {
   introActive?: boolean;
   initialName: string;
   reconnectCode?: string;
+  joinError?: { code: string; roomCode: string; message: string } | null;
+  onClearJoinError?: () => void;
   onToggleTheme: () => void;
-  onCreateRoom: (playerName: string) => void;
+  onCreateRoom: (playerName: string, roomCode?: string) => void;
   onJoinRoom: (roomCode: string, playerName: string) => void;
   onReconnect: () => void;
   onDismissReconnect: () => void;
@@ -55,6 +57,8 @@ export function LandingScreen({
   introActive = false,
   initialName,
   reconnectCode,
+  joinError,
+  onClearJoinError,
   onToggleTheme,
   onCreateRoom,
   onJoinRoom,
@@ -539,7 +543,7 @@ export function LandingScreen({
             )}
             <span className="mobile-preview-badge">Tap card</span>
           </div>
-          <p className="table-preview-hint">Tap a card to play a move on the board</p>
+          <p className="table-preview-hint">Tap a card to play a move on the board (preview shows one corner)</p>
         </div>
 
         {/* Right Desktop / Bottom Console Mobile: Unboxed Title + Clean Play Controls */}
@@ -581,9 +585,20 @@ export function LandingScreen({
                 className="text-input tray-name-input"
                 maxLength={18}
                 placeholder="e.g. Alex"
+                autoComplete="nickname"
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
               />
+              <div className="field-meta-row">
+                <span className="field-hint">
+                  {playerName.trim()
+                    ? 'Shown to everyone at the table.'
+                    : 'Leave blank to play as Player 1.'}
+                </span>
+                <span className="field-counter tabular-num" aria-hidden="true">
+                  {playerName.length}/18
+                </span>
+              </div>
             </div>
 
             {trayMode === 'host' ? (
@@ -647,6 +662,42 @@ export function LandingScreen({
                     Join
                   </button>
                 </div>
+                {joinError && (
+                  <div className="join-error-banner" role="alert">
+                    <p>{joinError.message}</p>
+                    <div className="join-error-actions">
+                      {joinError.code === 'ROOM_NOT_FOUND' && (
+                        <button
+                          type="button"
+                          className="btn btn--secondary btn--sm"
+                          onClick={() =>
+                            onCreateRoom(playerName.trim() || 'Player 1', joinError.roomCode)
+                          }
+                        >
+                          Create room {joinError.roomCode} instead
+                        </button>
+                      )}
+                      {joinError.code === 'ROOM_EXISTS' && (
+                        <button
+                          type="button"
+                          className="btn btn--secondary btn--sm"
+                          onClick={() =>
+                            onJoinRoom(joinError.roomCode, playerName.trim() || 'Player')
+                          }
+                        >
+                          Join room {joinError.roomCode} instead
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        onClick={onClearJoinError}
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                )}
               </form>
             )}
 
